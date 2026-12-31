@@ -33,6 +33,15 @@ nonisolated struct OpenCodeScriptCalls: Equatable, Sendable {
     var count = 1
     /// How many of those failed.
     var failed = 0
+    /// File paths from its structured input, kept for fallback lookup.
+    var files: [String] = []
+    /// Working folders from its structured input, kept for fallback lookup.
+    var folders: [String] = []
+    /// Some file paths were dropped (limit, metadata budget, or overlong):
+    /// resolution must not treat what remains as the complete list.
+    var filesTruncated = false
+    /// Likewise for working folders.
+    var foldersTruncated = false
   }
 
   static let metadataKey = "toolCalls"
@@ -46,6 +55,8 @@ nonisolated struct OpenCodeScriptCalls: Equatable, Sendable {
   static let otherTools = "other"
   /// More than any script runs; keeps a count read from JSON an honest `Int`.
   fileprivate static let countLimit = 1_000_000_000.0
+  /// Path hints kept per compact call or tally, so a huge script stays small.
+  fileprivate static let pathHintLimit = 32
 
   var calls: [Call]
   /// `calls` holds one entry per tool rather than the calls in order.
@@ -59,18 +70,24 @@ nonisolated struct OpenCodeScriptCalls: Equatable, Sendable {
   init?(_ value: OpenCodeJSONValue?) {
     guard case let .array(values)? = value else { return nil }
     var calls: [Call] = []
+    var identities: [OpenCodeJSONValue?] = []
     var tallied = false
     for value in values {
       guard let object = value.object else { continue }
       let tally = object["tally"] == .bool(true)
-      // A tally keeps no details, so past the limit no input is read for one.
+      // A tally keeps no details, so past the limit only its path inputs are read.
       let detailed = !tallied && !tally && calls.count <= Self.flattenLimit
       guard let call = Call(object, detailed: detailed) else { continue }
       if tally { tallied = true }
-      if !tallied, let last = calls.indices.last, calls[last].repeats(call) {
+      // A clipped detail can look alike for different long paths or commands:
+      // compare whole inputs, and keep already-compact entries separate.
+      let identity = object["input"]
+      if !tallied, let last = calls.indices.last, let identity, identities[last] == identity,
+         calls[last].repeats(call) {
         calls[last].absorb(call)
       } else {
         calls.append(call)
+        identities.append(identity)
       }
     }
     guard !calls.isEmpty else { return nil }
@@ -85,8 +102,10 @@ nonisolated struct OpenCodeScriptCalls: Equatable, Sendable {
 
   /// The list as the transcript keeps it: a few short strings per call,
   /// whatever the script's inputs weighed. `init` reads it back unchanged.
+  /// Optional path hints share a UTF-8 byte budget after the calls' summary
+  /// fields, so they can never crowd out a tally's tool, status or counts.
   var compact: OpenCodeJSONValue {
-    .array(calls.map { call in
+    var objects: [[String: OpenCodeJSONValue]] = calls.map { call in
       var object: [String: OpenCodeJSONValue] = [
         "tool": .string(call.tool),
         "status": .string(call.status.rawValue),
@@ -98,8 +117,42 @@ nonisolated struct OpenCodeScriptCalls: Equatable, Sendable {
       // count, every one of its runs would count as failed.
       if call.failed > 0 || call.status == .error { object["failed"] = .number(Double(call.failed)) }
       if isTally { object["tally"] = .bool(true) }
-      return .object(object)
-    })
+      return object
+    }
+    let flagReserve = calls.count * 64
+    let summaryCost = Self.metadataBytes(.array(objects.map { .object($0) }))
+      + OpenCodeScriptCalls.metadataKey.utf8.count + flagReserve
+    var remaining = max(0, OpenCodeToolBounds.metadataByteLimit - summaryCost)
+    for index in calls.indices {
+      let call = calls[index]
+      var object = objects[index]
+      var filesTruncated = call.filesTruncated
+      var foldersTruncated = call.foldersTruncated
+      var files: [OpenCodeJSONValue] = []
+      var filesAdded = false
+      for path in call.files {
+        let cost = path.utf8.count + (filesAdded ? 0 : 5)
+        guard cost <= remaining else { filesTruncated = true; break }
+        remaining -= cost
+        filesAdded = true
+        files.append(.string(path))
+      }
+      if filesAdded { object["files"] = .array(files) }
+      var folders: [OpenCodeJSONValue] = []
+      var foldersAdded = false
+      for path in call.folders {
+        let cost = path.utf8.count + (foldersAdded ? 0 : 7)
+        guard cost <= remaining else { foldersTruncated = true; break }
+        remaining -= cost
+        foldersAdded = true
+        folders.append(.string(path))
+      }
+      if foldersAdded { object["folders"] = .array(folders) }
+      if filesTruncated { object["filesTruncated"] = .bool(true) }
+      if foldersTruncated { object["foldersTruncated"] = .bool(true) }
+      objects[index] = object
+    }
+    return .array(objects.map { .object($0) })
   }
 
   /// Whether any call in the list failed, as `init`'s `failed > 0` would say,
@@ -164,6 +217,22 @@ nonisolated private extension OpenCodeScriptCalls.Call {
       detail = object["detail"]?.string.map { OpenCodeScriptCalls.line($0) }?.nonEmpty
       namespace = object["namespace"]?.string.map { OpenCodeScriptCalls.line($0, limit: OpenCodeScriptCalls.namespaceLimit) }?.nonEmpty
     }
+    var truncatedFiles = false
+    var truncatedFolders = false
+    if let input {
+      let paths = OpenCodeScriptCalls.paths(of: tool, input: input)
+      files = paths.files
+      folders = paths.folders
+      truncatedFiles = paths.filesTruncated
+      truncatedFolders = paths.foldersTruncated
+    } else {
+      files = OpenCodeScriptCalls.paths(object["files"], truncated: &truncatedFiles)
+      folders = OpenCodeScriptCalls.paths(object["folders"], truncated: &truncatedFolders)
+      if object["filesTruncated"] == .bool(true) { truncatedFiles = true }
+      if object["foldersTruncated"] == .bool(true) { truncatedFolders = true }
+    }
+    filesTruncated = truncatedFiles
+    foldersTruncated = truncatedFolders
     func whole(_ key: String, atLeast floor: Double) -> Int? {
       guard case let .number(value)? = object[key], value >= floor, value <= OpenCodeScriptCalls.countLimit else { return nil }
       return Int(value)
@@ -180,6 +249,10 @@ nonisolated private extension OpenCodeScriptCalls.Call {
     count += next.count
     failed += next.failed
     if next.status.rank > status.rank { status = next.status }
+    files = OpenCodeScriptCalls.merged(files, next.files, truncated: &filesTruncated)
+    folders = OpenCodeScriptCalls.merged(folders, next.folders, truncated: &foldersTruncated)
+    filesTruncated = filesTruncated || next.filesTruncated
+    foldersTruncated = foldersTruncated || next.foldersTruncated
   }
 }
 
@@ -348,6 +421,89 @@ nonisolated extension OpenCodeScriptCalls {
     }
     guard length > limit else { return line }
     return line.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…"
+  }
+
+  private static let pathLimit = 1_024
+
+  /// The server clips long structured inputs to a short preview plus a count
+  /// of dropped characters once a script has used its row budget. A preview is
+  /// not a real path: keep it out of hints and flag the list incomplete.
+  private static func isClippedPreview(_ text: String) -> Bool {
+    text.range(of: #"… \[\d+ more chars\]$"#, options: .regularExpression) != nil
+  }
+
+  /// UTF-8 bytes a compact metadata value costs against its budget.
+  private static func metadataBytes(_ value: OpenCodeJSONValue) -> Int {
+    switch value {
+    case .null, .bool, .number: 8
+    case let .string(text): text.utf8.count
+    case let .array(values): values.reduce(0) { $0 + metadataBytes($1) }
+    case let .object(values): values.reduce(0) { $0 + $1.key.utf8.count + metadataBytes($1.value) }
+    }
+  }
+
+  /// File paths and working folders from a call's structured input, bounded
+  /// so compact transcript metadata stays small. Overlong paths are dropped
+  /// rather than truncated into a path that was never real.
+  static func paths(
+    of tool: String, input: [String: OpenCodeJSONValue]
+  ) -> (files: [String], folders: [String], filesTruncated: Bool, foldersTruncated: Bool) {
+    let isShell = tool == "shell" || tool == "bash"
+    let keys = isShell ? ["workdir", "cwd", "directory"] : ["filePath", "path", "file_path"]
+    var values: [String] = []
+    var seen: Set<String> = []
+    var truncated = false
+    for key in keys {
+      guard let raw = input[key]?.string else { continue }
+      let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else { continue }
+      guard !isClippedPreview(trimmed) else { truncated = true; continue }
+      guard trimmed.utf8.count <= pathLimit else { truncated = true; continue }
+      guard seen.insert(trimmed).inserted else { continue }
+      if values.count < pathHintLimit {
+        values.append(trimmed)
+      } else {
+        truncated = true
+      }
+    }
+    return isShell ? ([], values, false, truncated) : (values, [], truncated, false)
+  }
+
+  /// Paths read back from compact metadata.
+  static func paths(_ value: OpenCodeJSONValue?, truncated: inout Bool) -> [String] {
+    guard case let .array(values)? = value else { return [] }
+    var result: [String] = []
+    var seen: Set<String> = []
+    for value in values {
+      guard let raw = value.string else { continue }
+      let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else { continue }
+      guard !isClippedPreview(trimmed) else { truncated = true; continue }
+      guard trimmed.utf8.count <= pathLimit else { truncated = true; continue }
+      guard seen.insert(trimmed).inserted else { continue }
+      if result.count < pathHintLimit {
+        result.append(trimmed)
+      } else {
+        truncated = true
+      }
+    }
+    return result
+  }
+
+  /// Unique paths in call order, capped so tally metadata stays small; says
+  /// when a distinct path was dropped so lookup can refuse to guess.
+  static func merged(_ current: [String], _ next: [String], truncated: inout Bool) -> [String] {
+    var result = current
+    var seen = Set(current)
+    for path in next {
+      guard seen.insert(path).inserted else { continue }
+      if result.count < pathHintLimit {
+        result.append(path)
+      } else {
+        truncated = true
+      }
+    }
+    return result
   }
 
   private static func fileName(_ path: String) -> String {

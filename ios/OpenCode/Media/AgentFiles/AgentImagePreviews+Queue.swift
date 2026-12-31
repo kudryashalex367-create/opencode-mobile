@@ -206,7 +206,7 @@ extension AgentImagePreviews {
   private func found(
     _ media: ResolvedMedia, in box: Box, source: Source, sightings: Set<AgentImageSighting>, recheckFound: Bool
   ) {
-    if media.reference.path == source.file.path {
+    if media.reference.path == source.file.path, media.reference.replyFolder == source.file.replyFolder {
       // It's there, but this read missed it: keep the answer and try again later.
       retryMiss(box, sightings: sightings, recheckFound: recheckFound)
     } else {

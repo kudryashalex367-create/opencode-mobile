@@ -83,7 +83,7 @@ nonisolated enum SessionMediaTileLoader {
   /// By the file itself: two sessions in different folders can both name
   /// `docs/render.png`.
   static func key(_ reference: AgentFileReference, server: OpenCodeServer, directory: String?) -> String {
-    server.persistenceID + "|" + (reference.target(in: directory)?.absolutePath ?? reference.path)
+    server.persistenceID + "|" + (reference.target(in: directory)?.absolutePath ?? reference.identityPath)
   }
 
   private static func pixelKey(_ key: String) -> String { "session-tile:" + key }

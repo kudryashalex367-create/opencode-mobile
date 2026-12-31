@@ -15,7 +15,9 @@ nonisolated struct AgentFileCheckClient: Sendable {
   /// bare name that isn't at the root is looked up by its exact name and
   /// resolves only when one file has it (none or several: missing). No answer
   /// counts as found, so a slow or offline server never hides a card.
-  var check: @Sendable (_ server: OpenCodeServer, _ directory: String, _ reference: AgentFileReference) async -> AgentFileCheck
+  var check: @Sendable (
+    _ server: OpenCodeServer, _ directory: String, _ reference: AgentFileReference, _ fallbackPaths: [String]
+  ) async -> AgentFileCheck
 
   /// Anything that gets a card and has a place to look. A file outside the
   /// session's folder is looked for in its folder's listing, never read:
@@ -59,9 +61,9 @@ nonisolated struct AgentFileCheckClient: Sendable {
 }
 
 nonisolated extension AgentFileCheckClient: DependencyKey {
-  static let liveValue = Self { server, directory, reference in
+  static let liveValue = Self { server, directory, reference, fallbackPaths in
     @Dependency(\.mediaAvailability) var availability
-    switch await availability.resolve(reference, server: server, directory: directory) {
+    switch await availability.resolve(reference, server: server, directory: directory, fallbackPaths: fallbackPaths) {
     case .missing, .unready: return .missing
     case let .found(media), let .deferredOutside(media): return .found(media.reference)
     case let .deferredConstrained(media): return .found(media?.reference ?? reference)
@@ -70,7 +72,7 @@ nonisolated extension AgentFileCheckClient: DependencyKey {
   }
 
   /// Inert: every file is there.
-  static let testValue = Self { _, _, reference in .found(reference) }
+  static let testValue = Self { _, _, reference, _ in .found(reference) }
 }
 
 nonisolated extension DependencyValues {

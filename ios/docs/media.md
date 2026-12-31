@@ -17,16 +17,23 @@ resolves relative to that document; siblings keep their session paths. File read
 native renderers supply content, not another viewer or set of actions.
 
 - Openable: local Markdown links, path-like inline code (last component needs a known
-  extension or file name), file tool rows, and sent attachments. Media and documents
-  also get `AgentFileCards` under the paragraph that first names them; code paths stay
-  inline links.
+  extension or file name; elided `...`/`…` segments and extension-only suffixes like
+  `.360p.mp4` are rejected, while dotfiles with a stem stay), file tool rows, and sent
+  attachments. Media and documents also get `AgentFileCards` under the paragraph that
+  first names them; code paths stay inline links.
 - Reads go through `GET /api/fs/read` scoped to the session directory, or to the file's
   own folder outside it (`~/…` expands via `/Users/<name>`, `/home/<name>`, `/root`, or a
   single lazy `GET /api/location` lookup; `:line`, `:line:col`, `:line-end`, and `#L12C4`
-  suffixes strip before reading and focus that line in the code viewer). When an explicit
-  tap on a relative path or bare name 404s at the session root, `AgentFileLookup` tries up
-  to two matching paths from the session's tool calls/working directories (in-session
-  first) and then one `GET /api/fs/find` in the session directory when unambiguous.
+  suffixes strip before reading and focus that line in the code viewer). An inline-code
+  file mention after an absolute, `~/`, or Windows folder in the same reply carries that
+  folder only for that mention: it keeps its visible name, gets its own identity in the
+  viewer/cache keys, and tries the folder first before the path as written (so a root file
+  still resolves when the folder lacks it) and before session-wide tool fallback. When an
+  explicit tap on a relative path or bare name 404s, `AgentFileLookup` tries matching paths
+  from the session's tool calls, shell working directories, and Code Mode `execute` call
+  metadata—exact file paths before working-directory guesses, and repeated distinct
+  candidates are never guessed (only one unique exact path or working directory wins)—then
+  one `GET /api/fs/find` in the session directory when unambiguous.
   Outside-project reads run only on an explicit tap, never for prefetching or thumbnails.
   Not-found and unreadable file states show the tried path in monospaced caption text.
   A failed image shows “Couldn’t load image” (tap retries; hold offers Try Again and Open).

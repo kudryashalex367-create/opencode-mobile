@@ -12,6 +12,10 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
   var path: String
   /// The 1-based line a `path:42` reference points at, for text files.
   var line: Int?
+  /// The folder named just before this mention in the same reply, when the
+  /// mention is a relative inline-code path. Tried first for this mention only;
+  /// the path as written still works when the file lives at the session root.
+  var replyFolder: String?
 
   /// Only a decoded transcript attachment can supply a blob original. A path from Markdown cannot.
   struct MovieBlob: Hashable, Codable, Sendable {
@@ -22,10 +26,18 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
   }
   var movieBlob: MovieBlob?
 
-  var id: String { path }
+  /// Two mentions of the same bare name under different reply folders stay distinct.
+  var identityPath: String {
+    guard let replyFolder, isRelativeForFallback else { return path }
+    var relative = path.replacingOccurrences(of: "\\", with: "/")
+    while relative.hasPrefix("./") { relative.removeFirst(2) }
+    return replyFolder + relative
+  }
+
+  var id: String { identityPath }
 
   /// The card the viewer zooms out of and back into.
-  var zoomSourceID: String { "file:" + path }
+  var zoomSourceID: String { "file:" + identityPath }
 
   var name: String {
     movieBlob?.name ?? path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
@@ -172,14 +184,41 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
     guard (2...512).contains(text.count),
           text.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*://"#, options: .regularExpression) == nil,
           text.range(of: #"[\s()\[\]{}*+=<>|&^"';,$`]"#, options: .regularExpression) == nil,
-          !text.hasPrefix("-"), !text.hasPrefix("@")
+          !text.hasPrefix("-"), !text.hasPrefix("@"), !hasElidedSegment(text)
     else { return nil }
     guard let reference = withLocation(text), reference.hasViewableName else { return nil }
     // A bare `Type.member` is code, not a file; require a path or a real name.
     let name = reference.name
+    guard !isExtensionOnlySuffix(name, kind: reference.kind) else { return nil }
     if !reference.path.contains("/"), !knownFileNames.contains(name.lowercased()),
        name.first?.isUppercase == true, codeLikeMemberAccess(name) { return nil }
     return reference
+  }
+
+  /// The folder a piece of inline code names: an absolute or home path ending
+  /// in a slash, with no omitted segment or whitespace.
+  static func folder(fromInlineCode code: String) -> String? {
+    let text = code.trimmingCharacters(in: .whitespaces)
+    guard !text.isEmpty, !text.contains(where: \.isWhitespace), !hasElidedSegment(text) else { return nil }
+    let slashed = text.replacingOccurrences(of: "\\", with: "/")
+    guard slashed.hasSuffix("/"), !slashed.hasPrefix("//"),
+          slashed.hasPrefix("/") || slashed.hasPrefix("~/") || isWindowsAbsolute(text)
+    else { return nil }
+    return slashed
+  }
+
+  /// `.../x.png` and `…/x.png` name a file only by its omitted tail.
+  private static func hasElidedSegment(_ path: String) -> Bool {
+    path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).contains { $0 == "..." || $0 == "…" }
+  }
+
+  /// `.360p.mp4` and `.codec2.mp4` are media suffixes, not dotfiles; text
+  /// dotfiles such as `.eslintrc.js` and `.flake8.ini` stay linkable.
+  private static func isExtensionOnlySuffix(_ name: String, kind: Kind) -> Bool {
+    guard kind != .text, name.hasPrefix(".") else { return false }
+    let rest = name.dropFirst()
+    guard let dot = rest.firstIndex(of: ".") else { return false }
+    return rest[..<dot].contains(where: \.isNumber)
   }
 
   /// A file (not a folder) whose name the viewer recognizes.
@@ -223,8 +262,24 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
       && MachinePath(slashed) == nil
   }
 
+  var hasTildeReplyFolder: Bool {
+    replyFolder.map(Self.isTilde) ?? false
+  }
+
   var isTildePath: Bool {
+    Self.isTilde(path) || hasTildeReplyFolder
+  }
+
+  private static func isTilde(_ path: String) -> Bool {
     path == "~" || path.hasPrefix("~/") || path.hasPrefix("~\\")
+  }
+
+  /// The same mention without its reply-folder hint, for the path as written.
+  var withoutReplyFolder: AgentFileReference {
+    guard replyFolder != nil else { return self }
+    var copy = self
+    copy.replyFolder = nil
+    return copy
   }
 
   /// `Config.lock` or `Logger.log` read as member access, not files, when
@@ -250,6 +305,7 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
 
   private struct TargetKey: Hashable {
     var path: String
+    var replyFolder: String?
     var directory: String?
     var home: String?
   }
@@ -261,7 +317,7 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
   /// answer (several regular expressions) depends on nothing else.
   func target(in directory: String?, home: String? = nil) -> Target? {
     guard movieBlob == nil else { return nil }
-    let key = TargetKey(path: path, directory: directory, home: home)
+    let key = TargetKey(path: path, replyFolder: replyFolder, directory: directory, home: home)
     if let known = Self.targets.withLock({ $0.value(forKey: key) }) { return known }
     let target = resolvedTarget(in: directory, home: home)
     Self.targets.withLock { targets in
@@ -272,16 +328,28 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
   }
 
   private func resolvedTarget(in directory: String?, home: String?) -> Target? {
+    let written: String
+    if let replyFolder, isRelativeForFallback {
+      var relative = path.replacingOccurrences(of: "\\", with: "/")
+      while relative.hasPrefix("./") { relative.removeFirst(2) }
+      written = replyFolder + relative
+    } else {
+      written = path
+    }
+    return Self.resolvedTarget(for: written, in: directory, home: home)
+  }
+
+  private static func resolvedTarget(for written: String, in directory: String?, home: String?) -> Target? {
     // A document opened from a machine resolves its relative links on that machine.
-    if let file = MachinePath(path) ?? directory.flatMap({ MachinePath($0) })?.resolving(path) {
-      return Self.machineTarget(file)
+    if let file = MachinePath(written) ?? directory.flatMap({ MachinePath($0) })?.resolving(written) {
+      return machineTarget(file)
     }
-    if Self.isWindowsAbsolute(path) || directory.map(Self.isWindowsAbsolute) == true || home.map(Self.isWindowsAbsolute) == true {
-      return windowsTarget(in: directory, home: home)
+    if Self.isWindowsAbsolute(written) || directory.map(Self.isWindowsAbsolute) == true || home.map(Self.isWindowsAbsolute) == true {
+      return Self.windowsTarget(for: written, in: directory, home: home)
     }
-    var path = self.path
+    var path = written
     if path.hasPrefix("~/") || path == "~" {
-      guard let resolvedHome = Self.home(from: directory) ?? home.flatMap({ Self.normalized($0) ?? Self.home(from: $0) }) else { return nil }
+      guard let resolvedHome = home.flatMap({ Self.normalized($0) ?? Self.home(from: $0) }) ?? Self.home(from: directory) else { return nil }
       path = resolvedHome + path.dropFirst()
     }
     if !path.hasPrefix("/") {
@@ -386,11 +454,11 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
   /// regard to case or separator. A file inside the session reads from the
   /// session's location exactly as the server spelled it, so it never starts
   /// another location for the same folder.
-  private func windowsTarget(in directory: String?, home: String? = nil) -> Target? {
-    var path = self.path.replacingOccurrences(of: "\\", with: "/")
+  private static func windowsTarget(for written: String, in directory: String?, home: String? = nil) -> Target? {
+    var path = written.replacingOccurrences(of: "\\", with: "/")
     let base = directory.flatMap(Self.normalizedWindows)
     if path.hasPrefix("~/") || path == "~" {
-      guard let resolvedHome = Self.home(from: directory) ?? home.flatMap({ Self.normalizedWindows($0) ?? Self.home(from: $0) }) else { return nil }
+      guard let resolvedHome = home.flatMap({ Self.normalizedWindows($0) ?? Self.home(from: $0) }) ?? Self.home(from: directory) else { return nil }
       path = resolvedHome + path.dropFirst()
     } else if path.hasPrefix("/"), let base {
       // `\tmp\a.log` is on the session's drive.
@@ -439,8 +507,28 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
     var components = URLComponents()
     components.scheme = Self.linkScheme
     components.host = "open"
-    components.queryItems = [URLQueryItem(name: "path", value: path)] + (line.map { [URLQueryItem(name: "line", value: String($0))] } ?? [])
+    var items = [URLQueryItem(name: "path", value: path)]
+    if let replyFolder, !replyFolder.isEmpty {
+      items.append(URLQueryItem(name: "folder", value: replyFolder))
+    }
+    if let line { items.append(URLQueryItem(name: "line", value: String(line))) }
+    components.queryItems = items
     return components.url!
+  }
+
+  /// A link inferred from bare inline code, marked so reply-folder hints apply
+  /// only to mentions the author didn't write as Markdown links.
+  var inferredInlineLinkURL: URL {
+    guard var components = URLComponents(url: linkURL, resolvingAgainstBaseURL: false) else { return linkURL }
+    components.queryItems = (components.queryItems ?? []) + [URLQueryItem(name: "inline", value: "1")]
+    return components.url ?? linkURL
+  }
+
+  static func isInferredInlineLink(_ url: URL) -> Bool {
+    guard url.scheme == Self.linkScheme,
+          let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+    else { return false }
+    return items.contains { $0.name == "inline" && $0.value == "1" }
   }
 
   init?(linkURL url: URL) {
@@ -448,12 +536,18 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
           let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
           let path = items.first(where: { $0.name == "path" })?.value, !path.isEmpty
     else { return nil }
-    self.init(path: path, line: items.first(where: { $0.name == "line" })?.value.flatMap(Int.init))
+    let folder = items.first(where: { $0.name == "folder" })?.value
+    self.init(
+      path: path,
+      line: items.first(where: { $0.name == "line" })?.value.flatMap(Int.init),
+      replyFolder: folder?.isEmpty == false ? folder : nil
+    )
   }
 
-  init(path: String, line: Int? = nil) {
+  init(path: String, line: Int? = nil, replyFolder: String? = nil) {
     self.path = path
     self.line = line
+    self.replyFolder = replyFolder
   }
 
   // MARK: - Vocabulary

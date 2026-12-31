@@ -330,7 +330,7 @@ final class InlineVideoPlayerController {
 
   /// One file on one server, however a reply writes its path.
   nonisolated static func key(for file: AgentFileReference, server: OpenCodeServer, directory: String?) -> String {
-    "\(server.persistenceID)|\(file.target(in: directory)?.absolutePath ?? file.path)"
+    "\(server.persistenceID)|\(file.target(in: directory)?.absolutePath ?? file.identityPath)"
   }
 
   func isActive(_ key: String) -> Bool { activeKey == key }

@@ -75,6 +75,15 @@ struct SessionMediaFeature {
       reindex()
     }
 
+    /// Tool paths from the whole merged transcript, so cold checks resolve a
+    /// bare name by the same evidence the live transcript does.
+    func fallbackPaths(home: String? = nil) -> [String] {
+      AgentFileLookup.transcriptCandidates(
+        from: SessionMediaIndex.merged(earlier: earlier, loaded: loaded),
+        directory: directory, home: home
+      )
+    }
+
     var shownItems: [SessionMediaItem] { items.filter(filter.includes) }
 
     /// What the full-screen gallery swipes through: the images, video and
@@ -102,12 +111,12 @@ struct SessionMediaFeature {
         }
         guard case let .agentFile(reference) = item.content else { return item }
         var item = item
-        switch fileChecks[reference.path] {
+        switch fileChecks[reference.identityPath] {
         case .missing:
           return nil
-        case let .found(resolved) where resolved.path != reference.path:
+        case let .found(resolved) where resolved.identityPath != reference.identityPath:
           // Its own id, so its tile reads the file it now opens.
-          item.id = "path:\(resolved.path)"
+          item.id = "path:\(resolved.identityPath)"
           item.content = .agentFile(resolved)
         default:
           break
@@ -115,7 +124,7 @@ struct SessionMediaFeature {
         // `clip.mov` found at `renders/clip.mov` is the same file as `renders/clip.mov`,
         // named or sent.
         guard case let .agentFile(shown) = item.content,
-              seenFiles.insert(SessionMediaIndex.absolute(shown.path, in: directory)).inserted
+              seenFiles.insert(SessionMediaIndex.absolute(shown.identityPath, in: directory)).inserted
         else { return nil }
         return item
       }
@@ -206,7 +215,7 @@ struct SessionMediaFeature {
         state.fileChecks.merge(results) { _, new in new }
         // A bare name found in a subfolder was just read there.
         for case let .found(resolved) in results.values {
-          state.requestedChecks.insert(resolved.path)
+          state.requestedChecks.insert(resolved.identityPath)
         }
         state.reindex()
         return .none
@@ -229,10 +238,10 @@ struct SessionMediaFeature {
     for item in state.items {
       guard case let .agentFile(reference) = item.content,
             AgentFileCheckClient.checks(reference, directory: directory),
-            state.requestedChecks.insert(reference.path).inserted
+            state.requestedChecks.insert(reference.identityPath).inserted
       else { continue }
       if mediaAvailability.isKnownMissing(reference, server: state.server, directory: directory) {
-        state.fileChecks[reference.path] = .missing
+        state.fileChecks[reference.identityPath] = .missing
         knowsMissing = true
       } else {
         unchecked.append(reference)
@@ -242,19 +251,20 @@ struct SessionMediaFeature {
     let references = unchecked
     guard !references.isEmpty else { return .none }
     let server = state.server
+    let fallbacks = state.fallbackPaths(home: mediaAvailability.cachedHome(for: server))
     let check = agentFileCheck.check
     return .run { send in
       let results = await withTaskGroup(of: (String, AgentFileCheck).self) { group in
         var queue = references.makeIterator()
         for _ in 0..<AgentFileCheckClient.concurrentChecks {
           guard let reference = queue.next() else { break }
-          group.addTask { (reference.path, await check(server, directory, reference)) }
+          group.addTask { (reference.identityPath, await check(server, directory, reference, fallbacks)) }
         }
         var results: [String: AgentFileCheck] = [:]
         while let checked = await group.next() {
           results[checked.0] = checked.1
           if let reference = queue.next() {
-            group.addTask { (reference.path, await check(server, directory, reference)) }
+            group.addTask { (reference.identityPath, await check(server, directory, reference, fallbacks)) }
           }
         }
         return results

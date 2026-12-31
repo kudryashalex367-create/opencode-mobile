@@ -382,7 +382,7 @@ final class InlineAudioPlayerController {
 
     init(file: AgentFileReference, server: OpenCodeServer, directory: String?) {
       self.serverID = server.persistenceID
-      self.path = file.target(in: directory)?.absolutePath ?? file.path
+      self.path = file.target(in: directory)?.absolutePath ?? file.identityPath
     }
   }
 

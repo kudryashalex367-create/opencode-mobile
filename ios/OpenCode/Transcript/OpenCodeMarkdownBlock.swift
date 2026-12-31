@@ -296,7 +296,6 @@ nonisolated struct OpenCodeMarkdownBlock: Equatable, Codable, Identifiable, Send
     }
     var codeOrdinal = 0
     var blocks: [OpenCodeMarkdownBlock] = []
-    var seenFiles = Set<String>()
     let segments = codeFenceSegments(in: text)
     for (index, segment) in segments.enumerated() {
       if isCancelled() { return [] }
@@ -307,7 +306,7 @@ nonisolated struct OpenCodeMarkdownBlock: Equatable, Codable, Identifiable, Send
           parseTextSegment(from: segment, cache: inlineCache, filePreview: filePreview, isCancelled: isCancelled)
         }
         if filePreview?.exceeded == true { return [] }
-        appendSegmentItems(items, into: &blocks, seenFiles: &seenFiles)
+        appendSegmentItems(items, into: &blocks)
       } else {
         if filePreview?.allowsBlock(segment) == false { return [] }
         let (language, code) = fence(segment)
@@ -360,7 +359,8 @@ nonisolated struct OpenCodeMarkdownBlock: Equatable, Codable, Identifiable, Send
         ))
       }
     }
-    return droppingEmbeddedFileDuplicates(blocks).blocks
+    let attached = attachingReplyFolders(to: blocks).blocks
+    return droppingEmbeddedFileDuplicates(attached).blocks
   }
 
   /// A fenced segment's language hint and trimmed source.
@@ -419,8 +419,7 @@ nonisolated struct OpenCodeMarkdownBlock: Equatable, Codable, Identifiable, Send
 
   static func appendSegmentItems(
     _ items: [InlineCache.SegmentItem],
-    into blocks: inout [OpenCodeMarkdownBlock],
-    seenFiles: inout Set<String>
+    into blocks: inout [OpenCodeMarkdownBlock]
   ) {
     for item in items {
       let cardFiles: [AgentFileReference]
@@ -431,9 +430,8 @@ nonisolated struct OpenCodeMarkdownBlock: Equatable, Codable, Identifiable, Send
       case let .cardFiles(files):
         cardFiles = files
       }
-      let unseen = cardFiles.filter { seenFiles.insert($0.path).inserted }
-      if !unseen.isEmpty {
-        blocks.append(OpenCodeMarkdownBlock(id: blocks.count, kind: .files(unseen)))
+      if !cardFiles.isEmpty {
+        blocks.append(OpenCodeMarkdownBlock(id: blocks.count, kind: .files(cardFiles)))
       }
     }
   }
@@ -1054,6 +1052,7 @@ nonisolated struct OpenCodeMarkdownBlock: Equatable, Codable, Identifiable, Send
     let (masked, math) = MathSyntax.extractInline(text)
     var attributed = MarkdownStrikethrough.parse(masked)
     SessionLink.mark(&attributed, markdown: masked)
+    MarkdownStrikethrough.restoreLinkedCodeIntent(in: &attributed, markdown: masked)
 
     var cardCandidates: [(AttributedString.Index, AgentFileReference)] = []
 
@@ -1068,7 +1067,7 @@ nonisolated struct OpenCodeMarkdownBlock: Equatable, Codable, Identifiable, Send
       // A file path opens in the viewer; it takes the link tint instead.
       if attributed[range].link == nil,
          let file = AgentFileReference.fromInlineCode(String(attributed[range].characters)) {
-        attributed[range].link = file.linkURL
+        attributed[range].link = file.inferredInlineLinkURL
       } else if attributed[range].link == nil {
         attributed[range].foregroundColor = .secondary
       }

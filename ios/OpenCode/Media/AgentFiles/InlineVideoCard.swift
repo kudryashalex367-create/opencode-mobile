@@ -59,6 +59,7 @@ struct InlineVideoCard: View {
   /// It's proposed its exact size (`InlineVideoPairLayout`).
   var fillsProposal = false
 
+  @Environment(\.mediaFallbackPaths) private var fallbackPaths
   @State private var loaded: Loaded?
   /// Nil until the list says where the card is.
   @State private var isNear: Bool?
@@ -210,7 +211,8 @@ struct InlineVideoCard: View {
     guard isAllowed || VideoPosterLoader.isReadable(media, directory: directory) else { return }
     let wasThere = VideoPosterLoader.cached(media, server: server, directory: directory)?.image != nil
     let result = await VideoPosterLoader.load(
-      file, server: server, directory: directory, resolved: resolved, isVisible: place.isVisible, allowOutside: isAllowed
+      file, server: server, directory: directory, resolved: resolved, fallbackPaths: fallbackPaths,
+      isVisible: place.isVisible, allowOutside: isAllowed
     )
     guard !Task.isCancelled else { return }
     // A read that failed takes nothing back.

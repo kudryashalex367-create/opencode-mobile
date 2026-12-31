@@ -332,4 +332,143 @@ nonisolated enum MarkdownStrikethrough {
       return nil
     }
   }
+
+  /// Foundation's Markdown parser drops inline-code styling inside a link's
+  /// label (`[`chart`](docs/chart.png)` keeps the link but loses `.code`).
+  /// Parse each such label on its own and put `.code` back on its ranges.
+  static func restoreLinkedCodeIntent(in attributed: inout AttributedString, markdown: String) {
+    let source = Array(markdown)
+    guard source.contains("`") else { return }
+    var labels: [String] = []
+    var index = 0
+    while index < source.count {
+      let character = source[index]
+      if character == "\\" { index += 2; continue }
+      if character == "`" {
+        var end = index
+        while end < source.count, source[end] == "`" { end += 1 }
+        if let close = closingBacktickRun(in: source, from: end, length: end - index) {
+          index = close + (end - index)
+        } else {
+          index = end
+        }
+        continue
+      }
+      if character == "[", index == 0 || source[index - 1] != "!",
+         let close = matchingBracket(in: source, from: index),
+         close + 1 < source.count, source[close + 1] == "(",
+         let end = linkDestinationEnd(in: source, from: close + 2) {
+        let label = String(source[(index + 1)..<close])
+        if label.contains("`") { labels.append(label) }
+        index = end
+        continue
+      }
+      index += 1
+    }
+    guard !labels.isEmpty else { return }
+    let characters = Array(attributed.characters)
+    var linked = [Bool](repeating: false, count: characters.count)
+    var offset = 0
+    for run in attributed.runs {
+      let count = attributed[run.range].characters.count
+      if run.link != nil { for position in offset..<(offset + count) { linked[position] = true } }
+      offset += count
+    }
+    var searchFrom = 0
+    for label in labels {
+      let parsed = MarkdownStrikethrough.parse(label)
+      var pieces: [(text: [Character], isCode: Bool)] = []
+      for run in parsed.runs {
+        let text = Array(parsed[run.range].characters)
+        guard !text.isEmpty else { continue }
+        pieces.append((text, run.inlinePresentationIntent?.contains(.code) == true))
+      }
+      guard pieces.contains(where: \.isCode) else { continue }
+      let rendered = pieces.flatMap(\.text)
+      guard rendered.count <= characters.count - searchFrom else { continue }
+      var found: Int?
+      var start = searchFrom
+      while start + rendered.count <= characters.count {
+        let end = start + rendered.count
+        if characters[start..<end].elementsEqual(rendered),
+           linked[start..<end].allSatisfy({ $0 }) {
+          found = start
+          break
+        }
+        start += 1
+      }
+      guard let match = found else { continue }
+      var local = 0
+      for piece in pieces {
+        let count = piece.text.count
+        if piece.isCode, count > 0 {
+          let lower = attributed.characters.index(attributed.startIndex, offsetBy: match + local)
+          let upper = attributed.characters.index(lower, offsetBy: count)
+          let current = attributed[lower..<upper].runs.first?.inlinePresentationIntent ?? []
+          if !current.contains(.code) {
+            attributed[lower..<upper].inlinePresentationIntent = current.union(.code)
+          }
+        }
+        local += count
+      }
+      searchFrom = match + rendered.count
+    }
+  }
+
+  private static func closingBacktickRun(in characters: [Character], from start: Int, length: Int) -> Int? {
+    var index = start
+    while index < characters.count {
+      guard characters[index] == "`" else { index += 1; continue }
+      var end = index
+      while end < characters.count, characters[end] == "`" { end += 1 }
+      if end - index == length { return index }
+      index = end
+    }
+    return nil
+  }
+
+  private static func matchingBracket(in characters: [Character], from open: Int) -> Int? {
+    var depth = 0
+    var index = open
+    while index < characters.count {
+      let character = characters[index]
+      if character == "\\" { index += 2; continue }
+      if character == "`" {
+        var end = index
+        while end < characters.count, characters[end] == "`" { end += 1 }
+        if let close = closingBacktickRun(in: characters, from: end, length: end - index) {
+          index = close + (end - index)
+        } else {
+          index = end
+        }
+        continue
+      }
+      if character == "[" { depth += 1 }
+      else if character == "]" {
+        depth -= 1
+        if depth == 0 { return index }
+      }
+      index += 1
+    }
+    return nil
+  }
+
+  private static func linkDestinationEnd(in characters: [Character], from start: Int) -> Int? {
+    var depth = 0
+    var index = start
+    while index < characters.count {
+      let character = characters[index]
+      if character == "\\" { index += 2; continue }
+      switch character {
+      case "(": depth += 1
+      case ")":
+        if depth == 0 { return index + 1 }
+        depth -= 1
+      default: break
+      }
+      index += 1
+    }
+    return nil
+  }
+
 }

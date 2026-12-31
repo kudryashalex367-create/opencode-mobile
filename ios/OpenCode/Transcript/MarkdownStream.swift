@@ -39,7 +39,7 @@ nonisolated struct MarkdownStream: Sendable {
   private var source = ""
   private var units: [Unit] = []
   private var committedBlocks: [OpenCodeMarkdownBlock] = []
-  private var committedFiles = Set<String>()
+  private var committedOutputCount = 0
   private var droppedCommittedBlocks = 0
   /// The open fence's highlight, reused as it grows and when it closes.
   private var liveCode: OpenCodeMarkdownBlock.HighlightedCode?
@@ -62,7 +62,7 @@ nonisolated struct MarkdownStream: Sendable {
   var text: String { source }
 #if DEBUG
   /// How many leading blocks come from committed units.
-  var committedBlockCount: Int { max(0, committedBlocks.count - droppedCommittedBlocks) }
+  var committedBlockCount: Int { max(0, committedOutputCount - droppedCommittedBlocks) }
 #endif
 
   /// How much of the last text `text` shares, and how many committed bytes
@@ -88,9 +88,8 @@ nonisolated struct MarkdownStream: Sendable {
     if keep < units.count {
       units.removeSubrange(keep...)
       committedBlocks.removeAll(keepingCapacity: true)
-      committedFiles.removeAll()
       for unit in units {
-        OpenCodeMarkdownBlock.appendSegmentItems(unit.items, into: &committedBlocks, seenFiles: &committedFiles)
+        OpenCodeMarkdownBlock.appendSegmentItems(unit.items, into: &committedBlocks)
       }
     }
     source = text
@@ -101,13 +100,13 @@ nonisolated struct MarkdownStream: Sendable {
     } ?? String(text.utf8.dropFirst(committedUTF8))!
     cost.tail = committedUTF8..<text.utf8.count
     var blocks = committedBlocks
-    var files = committedFiles
     OpenCodeMarkdownBlock.appendSegmentItems(
       parseTail(tail, streaming: streaming, nativeMermaid: &resolvedNativeMermaid),
-      into: &blocks,
-      seenFiles: &files
+      into: &blocks
     )
-    let deduped = OpenCodeMarkdownBlock.droppingEmbeddedFileDuplicates(blocks, committedCount: committedBlocks.count)
+    let attached = OpenCodeMarkdownBlock.attachingReplyFolders(to: blocks, committedCount: committedBlocks.count)
+    committedOutputCount = attached.committedCount
+    let deduped = OpenCodeMarkdownBlock.droppingEmbeddedFileDuplicates(attached.blocks, committedCount: attached.committedCount)
     droppedCommittedBlocks = deduped.droppedCommitted
     return deduped.blocks
   }
@@ -182,7 +181,7 @@ nonisolated struct MarkdownStream: Sendable {
     unit.proofEnd = max(unit.proofEnd, units.last?.proofEnd ?? 0)
     units.append(unit)
     cost.committed.append(unit.range)
-    OpenCodeMarkdownBlock.appendSegmentItems(unit.items, into: &committedBlocks, seenFiles: &committedFiles)
+    OpenCodeMarkdownBlock.appendSegmentItems(unit.items, into: &committedBlocks)
   }
 
   private mutating func parse(_ bytes: UnsafeBufferPointer<UInt8>, _ range: Range<Int>) -> [Item] {

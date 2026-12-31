@@ -313,6 +313,13 @@ struct SessionMediaTests {
     }
   }
 
+  @Test func replyFolderFilesStayDistinctWhenReindexing() {
+    let loaded = [reply("msg_1-text-0", "In `/tmp/a/`: `shot.png`. In `/tmp/b/`: `shot.png`.")]
+    let state = mediaState(hasEarlierHistory: false, loaded: loaded)
+    #expect(state.items.count == 2)
+    #expect(Set(state.items.map(\.id)) == ["path:/tmp/a/shot.png", "path:/tmp/b/shot.png"])
+  }
+
   // MARK: Reading history
 
   private func mediaState(
@@ -345,7 +352,7 @@ struct SessionMediaTests {
     ]
     let checked = LockIsolated<[String]>([])
     let store = TestStore(initialState: mediaState(hasEarlierHistory: false, loaded: loaded)) { SessionMediaFeature() } withDependencies: {
-      $0.agentFileCheck.check = { _, directory, reference in
+      $0.agentFileCheck.check = { _, directory, reference, _ in
         #expect(directory == "/work/app")
         checked.withValue { $0.append(reference.path) }
         switch reference.path {
@@ -391,7 +398,7 @@ struct SessionMediaTests {
     let loaded = [reply("msg_1-text-0", "The render `gone.png` and the clip `demo.mp4`.")]
     let store = TestStore(initialState: mediaState(hasEarlierHistory: false, loaded: loaded)) { SessionMediaFeature() } withDependencies: {
       $0.mediaAvailability = availability
-      $0.agentFileCheck.check = { _, _, reference in
+      $0.agentFileCheck.check = { _, _, reference, _ in
         checked.withValue { $0.append(reference.path) }
         return .found(reference)
       }
@@ -412,7 +419,7 @@ struct SessionMediaTests {
       reply("msg_2-text-0", "Here's `clip.mov`."),
     ]
     let store = TestStore(initialState: mediaState(hasEarlierHistory: false, loaded: loaded)) { SessionMediaFeature() } withDependencies: {
-      $0.agentFileCheck.check = { _, _, _ in .found(AgentFileReference(path: "renders/clip.mov")) }
+      $0.agentFileCheck.check = { _, _, _, _ in .found(AgentFileReference(path: "renders/clip.mov")) }
     }
     #expect(store.state.mediaItems.map(\.id) == ["path:clip.mov", "file:f0"])
     await store.send(.task) { $0.requestedChecks = ["clip.mov"] }
@@ -423,6 +430,32 @@ struct SessionMediaTests {
     }
     // The newer one, the reply's, stays.
     #expect(store.state.mediaItems.map(\.id) == ["path:renders/clip.mov"])
+  }
+
+  @Test func coldChecksUseTheMergedTranscriptCandidates() async {
+    let older: OpenCodeTranscriptPage = .init(items: [
+      tool("tool_old_a", path: "/work/a/out.png"),
+      tool("tool_old_b", path: "/tmp/b/out.png"),
+      reply("msg_old", "See `out.png`."),
+    ], next: nil)
+    let loaded: [OpenCodeTranscriptItem] = [.userText(id: "msg_new", text: "newer")]
+    let candidates = LockIsolated<[String]>([])
+    let store = TestStore(initialState: mediaState(hasEarlierHistory: true, loaded: loaded)) { SessionMediaFeature() } withDependencies: {
+      $0.agentFileCheck.check = { _, directory, reference, fallbackPaths in
+        if reference.path == "out.png" {
+          #expect(directory == "/work/app")
+          candidates.setValue(fallbackPaths)
+        }
+        return .found(reference)
+      }
+      $0.openCodeClient.historyPage = { _, _, _ in older }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.task)
+    await store.receive(.historyResponse(cursor: nil, .success(older)))
+    await store.receive(\.filesChecked)
+    #expect(candidates.value.contains("/work/a/out.png"))
+    #expect(candidates.value.contains("/tmp/b/out.png"))
   }
 
   @Test func aFindThatFailsKeepsTheFile() async {

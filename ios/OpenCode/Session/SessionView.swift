@@ -714,9 +714,10 @@ struct SessionView: View {
   }
 
   private func viewerFileContext() -> (home: String?, fallbacks: [String]) {
-    (
-      AgentFileReference.inferredHome(from: [store.session?.directory, listContext.defaultDirectory] + store.projects.map(\.directory)),
-      AgentFileLookup.transcriptCandidates(from: store.items, directory: store.session?.directory)
+    let home = AgentFileReference.inferredHome(from: [listContext.defaultDirectory, store.session?.directory] + store.projects.map(\.directory))
+    return (
+      home,
+      AgentFileLookup.transcriptCandidates(from: store.items, directory: store.session?.directory, home: home)
     )
   }
 

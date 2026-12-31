@@ -267,7 +267,12 @@ nonisolated enum OpenCodeToolBounds {
       guard depthRemaining > 0 else { return .string("… output truncated") }
       var dict: [String: OpenCodeJSONValue] = [:]
       dict.reserveCapacity(min(values.count, collectionLimit))
-      for key in values.keys.sorted().prefix(collectionLimit) {
+      let keys = values.keys.sorted { a, b in
+        let pa = metadataPriority(a)
+        let pb = metadataPriority(b)
+        return pa == pb ? a < b : pa < pb
+      }
+      for key in keys.prefix(collectionLimit) {
         guard bytesRemaining > 0 else { break }
         let keyBytes = key.utf8.count
         guard keyBytes <= bytesRemaining, let item = values[key] else { continue }
@@ -275,6 +280,17 @@ nonisolated enum OpenCodeToolBounds {
         dict[key] = boundJSON(item, depthRemaining: depthRemaining - 1, bytesRemaining: &bytesRemaining)
       }
       return .object(dict)
+    }
+  }
+
+  /// Small summary fields survive truncation ahead of optional path hints.
+  private static func metadataPriority(_ key: String) -> Int {
+    switch key {
+    case "tool", "status", "count", "failed", "tally", "detail", "namespace",
+         "filesTruncated", "foldersTruncated":
+      0
+    default:
+      1
     }
   }
 }

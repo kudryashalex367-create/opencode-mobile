@@ -122,7 +122,7 @@ nonisolated enum VideoPosterLoader {
   }
 
   private static func key(_ reference: AgentFileReference, server: OpenCodeServer, directory: String?) -> AgentImagePreviews.Key {
-    AgentImagePreviews.Key(server: server.persistenceID, path: reference.target(in: directory)?.absolutePath ?? reference.path)
+    AgentImagePreviews.Key(server: server.persistenceID, path: reference.target(in: directory)?.absolutePath ?? reference.identityPath)
   }
 
   private static func source(_ key: AgentImagePreviews.Key) -> String { "video-poster|\(key.server)|\(key.path)" }
@@ -185,7 +185,7 @@ nonisolated enum VideoPosterLoader {
   /// and nothing in Low Data Mode, unless `allowOutside` says a tap asked for it.
   static func load(
     _ reference: AgentFileReference, server: OpenCodeServer, directory: String?, resolved: ResolvedMedia? = nil,
-    bucket: Int = cardBucket, isVisible: Bool = true, allowOutside: Bool = false
+    fallbackPaths: [String] = [], bucket: Int = cardBucket, isVisible: Bool = true, allowOutside: Bool = false
   ) async -> VideoPosterResult? {
     let file = resolved?.reference ?? reference
     guard file.kind.isTimeBased else { return nil }
@@ -216,7 +216,7 @@ nonisolated enum VideoPosterLoader {
       guard failed.duration(to: .now) >= retryDelay else { return known }
       failures.withLock { _ = $0.remove(id) }
     }
-    let viewer = ViewerFile(reference: file, directory: directory)
+    let viewer = ViewerFile(reference: file, directory: directory, fallbackPaths: fallbackPaths)
     return await queue.load(id, isVisible: isVisible) {
       await read(viewer, server: server, key: key, resolved: resolved, bucket: bucket, id: id, isVisible: isVisible, isAskedFor: allowOutside)
     }
@@ -287,6 +287,7 @@ nonisolated enum VideoPosterLoader {
         usedPrimaryURL = request.url == initialURL
       }
     } catch AgentFileError.notFound {
+      if await viewer.fallbackIsIndeterminate(server: server, client: client) { return nil }
       return VideoPosterResult(isMissing: true)
     } catch {
       // Logged where it failed. Whether the file is there isn't decided here.

@@ -99,6 +99,23 @@ final class MediaAvailability {
     var target: AgentFileReference.Target? { reference.target(in: directory) }
   }
 
+  /// A direct path's state is shared by every mention of that file; a relative
+  /// or hinted mention keeps its own fallback-resolution state, scoped by the
+  /// session folder it falls back into.
+  private nonisolated struct EntryKey: Hashable, Sendable {
+    struct Fallback: Hashable, Sendable {
+      var directory: String?
+      var path: String
+      var replyFolder: String?
+    }
+
+    var file: Key
+    var fallback: Fallback?
+
+    var server: String { file.server }
+    var path: String { file.path }
+  }
+
   private nonisolated struct Scope: Hashable, Sendable {
     var server: String
     var directory: String?
@@ -120,7 +137,7 @@ final class MediaAvailability {
   }
 
   private final class Entry {
-    let key: Key
+    let key: EntryKey
     let slot: Slot
     /// The latest answer; `slot` has it from the next turn on.
     var state: MediaState
@@ -144,7 +161,7 @@ final class MediaAvailability {
     /// A caller just got a 404 for the direct path: try candidates and find first.
     var skipsDirectRead = false
 
-    init(_ key: Key, state: MediaState) {
+    init(_ key: EntryKey, state: MediaState) {
       self.key = key
       self.state = state
       slot = Slot(state)
@@ -166,14 +183,14 @@ final class MediaAvailability {
   private let sizes: AgentImageSizeCache
   private let sleep: @Sendable (Duration) async throws -> Void
   private let shouldDefer: @Sendable () -> Bool
-  private var entries = RecencyMap<Key, Entry>()
-  private var tokens: [UUID: Key] = [:]
-  private var queue: Set<Key> = []
-  private var findQueue: Set<Key> = []
+  private var entries = RecencyMap<EntryKey, Entry>()
+  private var tokens: [UUID: EntryKey] = [:]
+  private var queue: Set<EntryKey> = []
+  private var findQueue: Set<EntryKey> = []
   private var isFinding = false
   private var activeReads = 0
   private var nextOrder: UInt64 = 0
-  private var dirty: Set<Key> = []
+  private var dirty: Set<EntryKey> = []
   private var isFlushScheduled = false
   private var generations: [Scope: Int] = [:]
   private var findMisses: [Scope: Int] = [:]
@@ -225,22 +242,38 @@ final class MediaAvailability {
 
   /// Not there, or with nothing in it yet.
   func isKnownMissing(_ reference: AgentFileReference, server: OpenCodeServer, directory: String?) -> Bool {
-    state(for: reference, server: server, directory: directory).isMissing
+    if state(for: reference, server: server, directory: directory).isMissing { return true }
+    // A plain relative mention's own path is the same file a direct 404 named.
+    guard reference.isRelativeForFallback, reference.replyFolder == nil, !reference.isTildePath else { return false }
+    let file = Self.fileKey(for: reference, serverID: server.persistenceID, directory: directory)
+    return entries.peek(EntryKey(file: file, fallback: nil))?.state.isMissing ?? false
   }
 
   /// The server's home folder, once a `~/` path needed it.
   func cachedHome(for server: OpenCodeServer) -> String? { homes[server.persistenceID] }
 
   static func key(for reference: AgentFileReference, server: OpenCodeServer, directory: String?) -> Key {
-    key(for: reference, serverID: server.persistenceID, directory: directory)
+    fileKey(for: reference, serverID: server.persistenceID, directory: directory)
   }
 
-  private static func key(for reference: AgentFileReference, serverID: String, directory: String?) -> Key {
-    Key(server: serverID, path: reference.target(in: directory)?.absolutePath ?? reference.path)
+  private static func fileKey(
+    for reference: AgentFileReference, serverID: String, directory: String?, home: String? = nil
+  ) -> Key {
+    Key(server: serverID, path: reference.target(in: directory, home: home)?.absolutePath ?? reference.identityPath)
+  }
+
+  private static func entryKey(for reference: AgentFileReference, serverID: String, directory: String?) -> EntryKey {
+    let file = fileKey(for: reference, serverID: serverID, directory: directory)
+    let needsFallback = reference.isRelativeForFallback || reference.isTildePath || reference.replyFolder != nil
+    guard needsFallback else { return EntryKey(file: file, fallback: nil) }
+    return EntryKey(
+      file: file,
+      fallback: EntryKey.Fallback(directory: directory, path: reference.path, replyFolder: reference.replyFolder)
+    )
   }
 
   private func entry(_ reference: AgentFileReference, server: OpenCodeServer, directory: String?) -> Entry {
-    let key = Self.key(for: reference, server: server, directory: directory)
+    let key = Self.entryKey(for: reference, serverID: server.persistenceID, directory: directory)
     if let entry = entries.value(forKey: key) { return entry }
     // Source code keeps its link whether or not the file is there.
     let isGiven = isPassthrough || !reference.kind.showsCard
@@ -277,7 +310,9 @@ final class MediaAvailability {
     if let old = tokens[token], old != entry.key { unwatch(token: token) }
     tokens[token] = entry.key
     let fallbacks = fallbackPaths.isEmpty ? entry.context?.fallbackPaths ?? [] : fallbackPaths
+    let changed = !fallbackPaths.isEmpty && entry.context?.fallbackPaths != fallbackPaths
     entry.context = Context(reference: reference, server: server, directory: directory, fallbackPaths: fallbacks)
+    if changed { invalidateFallback(entry) }
     entry.watchers[token] = isVisible
     bringForward(entry)
     askIfNeeded(entry)
@@ -304,10 +339,13 @@ final class MediaAvailability {
     skippingDirectRead: Bool = false
   ) async -> MediaState {
     let entry = entry(reference, server: server, directory: directory)
-    guard !isPassthrough, !isSettled(entry) else { return entry.state }
+    guard !isPassthrough else { return entry.state }
+    let changed = !fallbackPaths.isEmpty && entry.context?.fallbackPaths != fallbackPaths
     if !fallbackPaths.isEmpty || entry.context == nil {
       entry.context = Context(reference: reference, server: server, directory: directory, fallbackPaths: fallbackPaths)
     }
+    if changed { invalidateFallback(entry) }
+    guard !isSettled(entry) else { return entry.state }
     let id = UUID()
     let key = entry.key
     return await withTaskCancellationHandler {
@@ -330,7 +368,7 @@ final class MediaAvailability {
     }
   }
 
-  private func abandon(_ key: Key, waiter: UUID) {
+  private func abandon(_ key: EntryKey, waiter: UUID) {
     guard let entry = entries.peek(key), let continuation = entry.waiters.removeValue(forKey: waiter) else { return }
     continuation.resume(returning: entry.state)
     letGoIfUnwanted(entry)
@@ -384,7 +422,11 @@ final class MediaAvailability {
     if case .verify = entry.stage { return true }
     guard let context = entry.context else { return true }
     if context.reference.movieBlob != nil { return true }
-    return context.target.map { AgentImagePlan.isInside($0, directory: context.directory) } ?? false
+    if let target = context.target, AgentImagePlan.isInside(target, directory: context.directory) { return true }
+    if context.reference.replyFolder != nil,
+       let direct = context.reference.withoutReplyFolder.target(in: context.directory),
+       AgentImagePlan.isInside(direct, directory: context.directory) { return true }
+    return false
   }
 
   private func letGoIfUnwanted(_ entry: Entry) {
@@ -410,10 +452,26 @@ final class MediaAvailability {
     entry.run = nil
   }
 
+  /// New lookup evidence (tool paths changed): an old answer may have chosen a
+  /// file that is now ambiguous or unresolved, so ask again from scratch.
+  private func invalidateFallback(_ entry: Entry) {
+    entry.timer?.cancel()
+    entry.timer = nil
+    entry.isDue = false
+    if entry.run != nil { stopRun(entry) }
+    dequeue(entry)
+    entry.stage = .direct
+    entry.attempts = 0
+    entry.rechecks = 0
+    entry.refusedAt = nil
+    entry.isStale = false
+    set(entry, .pending)
+  }
+
   // MARK: The queues
 
   /// On screen before near it, then the latest to appear.
-  private func next(in keys: Set<Key>, where matches: (Entry) -> Bool = { _ in true }) -> Entry? {
+  private func next(in keys: Set<EntryKey>, where matches: (Entry) -> Bool = { _ in true }) -> Entry? {
     var best: Entry?
     for key in keys {
       guard let entry = entries.peek(key), matches(entry) else { continue }
@@ -447,7 +505,7 @@ final class MediaAvailability {
       await forgetting?.value
       await sizes.waitUntilReady()
       let outcome = await Self.check(
-        context, verifying: verifying, known: sizes.shape(for: key), existenceOnly: existenceOnly, checker: checker,
+        context, verifying: verifying, known: sizes.shape(for: key.file), existenceOnly: existenceOnly, checker: checker,
         skippingDirectRead: skipDirect, home: { [weak self] in await self?.home(of: context.server) }
       )
       guard let self else { return }
@@ -487,38 +545,96 @@ final class MediaAvailability {
     if let verifying {
       return .answer(await read(verifying, as: AgentFileReference(path: verifying.relativePath, line: reference.line), known: known))
     }
-    var target = context.target
-    if target == nil, reference.isTildePath { target = reference.target(in: directory, home: await home()) }
-    // Nowhere to look: that isn't a sign the file is missing.
-    guard let target else { return .outside(MediaChecker.remembered(reference, known)) }
-    guard AgentImagePlan.isInside(target, directory: directory) else { return await listed(target, as: reference, known: known) }
 
-    let direct: MediaChecker.Answer
-    if skippingDirectRead, reference.isRelativeForFallback, target.machine == nil {
-      // The caller just got a 404 on this path: go straight to candidates and find.
-      direct = .missing
-    } else {
-      direct = await read(target, as: reference, known: known)
+    var fetchedHome: String?
+    func serverHome() async -> String? {
+      if let fetchedHome { return fetchedHome }
+      fetchedHome = await home()
+      return fetchedHome
     }
-    guard direct == .missing, reference.isRelativeForFallback, target.machine == nil else { return .answer(direct) }
-    let candidates = AgentFileLookup.matchingToolTargets(
-      for: reference, in: directory, candidates: context.fallbackPaths, excluding: target.absolutePath
-    )
-    for candidate in candidates {
-      guard !Task.isCancelled else { break }
-      if AgentImagePlan.isInside(candidate, directory: directory) {
-        let found = AgentFileReference(path: candidate.relativePath, line: reference.line)
-        let answer = await read(candidate, as: found, known: known)
-        if answer != .missing { return .answer(answer) }
-      } else {
-        let outcome = await listed(candidate, as: AgentFileReference(path: candidate.absolutePath, line: reference.line), known: known)
-        if case .outside = outcome { return outcome }
+
+    var primary = context.target
+    if reference.isTildePath {
+      // A ~/ path names the server user's home. Use the server's answer
+      // everywhere, and for a ~/ reply folder don't guess it from the session
+      // folder or fall through to a same-named root file when it is unknown.
+      if let resolvedHome = await serverHome() {
+        primary = reference.target(in: directory, home: resolvedHome)
+      } else if reference.hasTildeReplyFolder {
+        primary = nil
+      }
+    }
+    // A server home we couldn't infer leaves a ~/ path unresolved: that's not
+    // evidence another same-named file is the one meant.
+    if primary == nil, reference.isTildePath { return .outside(MediaChecker.remembered(reference, known)) }
+
+    func attempt(_ target: AgentFileReference.Target, as found: AgentFileReference, skipping: Bool) async -> Outcome? {
+      if target.machine == nil, !AgentImagePlan.isInside(target, directory: directory) {
+        let outcome = await listed(target, as: found, known: known)
+        if case .answer(.missing) = outcome { return nil }
+        return outcome
+      }
+      if skipping, reference.isRelativeForFallback, target.machine == nil { return nil }
+      let answer = await read(target, as: found, known: known)
+      if answer == .missing { return nil }
+      return .answer(answer)
+    }
+
+    let direct = reference.withoutReplyFolder
+    var triedPaths: [String] = []
+    var sawTarget = false
+    if let primary {
+      sawTarget = true
+      triedPaths.append(primary.absolutePath)
+      if let outcome = await attempt(primary, as: reference, skipping: skippingDirectRead) { return outcome }
+    }
+    // A reply folder is tried first for its mention; the path as written still
+    // works when the file lives at the session root.
+    if reference.replyFolder != nil {
+      var candidate = direct.target(in: directory)
+      if candidate == nil, direct.isTildePath { candidate = direct.target(in: directory, home: await serverHome()) }
+      if let candidate {
+        sawTarget = true
+        if !triedPaths.contains(candidate.absolutePath) {
+          triedPaths.append(candidate.absolutePath)
+          if let outcome = await attempt(candidate, as: direct, skipping: false) { return outcome }
+        }
+      }
+    }
+    // Nowhere to look: that isn't a sign the file is missing.
+    guard sawTarget else { return .outside(MediaChecker.remembered(reference, known)) }
+    guard reference.isRelativeForFallback, primary?.machine == nil else { return .answer(.missing) }
+    let fallbackHome = AgentFileLookup.hasTildeCandidate(context.fallbackPaths) || fetchedHome != nil ? await serverHome() : nil
+    switch AgentFileLookup.toolTargetResolution(
+      for: reference, in: directory, home: fallbackHome, candidates: context.fallbackPaths,
+      excluding: triedPaths.first, excludingAlso: Array(triedPaths.dropFirst())
+    ) {
+    case .ambiguous:
+      // Several tool paths name different files: never let find pick one of them.
+      return .answer(.missing)
+    case .indeterminate:
+      // A candidate or the hint list is unresolved: neither guess a file nor hide it.
+      return .outside(MediaChecker.remembered(reference, known))
+    case .none:
+      break
+    case let .matched(candidates):
+      for candidate in candidates {
+        guard !Task.isCancelled else { break }
+        if AgentImagePlan.isInside(candidate, directory: directory) {
+          let found = AgentFileReference(path: candidate.relativePath, line: reference.line)
+          let answer = await read(candidate, as: found, known: known)
+          if answer != .missing { return .answer(answer) }
+        } else {
+          let outcome = await listed(candidate, as: AgentFileReference(path: candidate.absolutePath, line: reference.line), known: known)
+          if case .outside = outcome { return outcome }
+          if case .answer(.unavailable) = outcome { return outcome }
+        }
       }
     }
     return .needsFind
   }
 
-  private func finished(_ key: Key, id: UUID, _ outcome: Outcome, generation: Int, existenceOnly: Bool) {
+  private func finished(_ key: EntryKey, id: UUID, _ outcome: Outcome, generation: Int, existenceOnly: Bool) {
     guard let entry = entries.peek(key), entry.run?.id == id else { return }
     entry.run = nil
     switch outcome {
@@ -585,18 +701,21 @@ final class MediaAvailability {
   /// The shape is what holds the file's place next time; one that isn't there
   /// must not.
   private func remember(_ state: MediaState, for entry: Entry) {
-    if state.isMissing { return sizes.remove(for: entry.key) }
+    if state.isMissing { return sizes.remove(for: entry.key.file) }
     guard let media = state.media, let size = media.pixelSize else { return }
     var shape = MediaShape(size: size, duration: media.duration, isPlayable: media.isPlayable, entityTag: media.entityTag)
-    if let known = sizes.shape(for: entry.key), known.size == size {
+    if let known = sizes.shape(for: entry.key.file), known.size == size {
       // Who tells may know less than what's kept.
       shape.duration = shape.duration ?? known.duration
       shape.isPlayable = shape.isPlayable ?? known.isPlayable
       shape.entityTag = shape.entityTag ?? known.entityTag
     }
-    sizes.store(shape: shape, for: entry.key)
-    let found = Self.key(for: media.reference, serverID: entry.key.server, directory: entry.context?.directory)
-    if found != entry.key { sizes.store(shape: shape, for: found) }
+    sizes.store(shape: shape, for: entry.key.file)
+    let found = Self.fileKey(
+      for: media.reference, serverID: entry.key.server, directory: entry.context?.directory,
+      home: homes[entry.key.server]
+    )
+    if found != entry.key.file { sizes.store(shape: shape, for: found) }
   }
 
   private func resumeWaiters(_ entry: Entry, with state: MediaState? = nil) {
@@ -705,14 +824,43 @@ final class MediaAvailability {
     entry.stage = .direct
   }
 
+  private func isBackedByMissingPath(_ entry: Entry, absolutePath: String) -> Bool {
+    guard let media = entry.state.media else { return false }
+    let home = homes[entry.key.server]
+    guard let target = media.reference.target(in: entry.context?.directory, home: home) else { return false }
+    return target.absolutePath == absolutePath
+  }
+
   func markMissing(serverID: String, absolutePath: String) {
-    let key = Key(server: serverID, path: absolutePath)
-    let entry = entries.value(forKey: key) ?? {
-      let entry = Entry(key, state: .pending)
-      insert(entry)
-      return entry
-    }()
-    record(.missing(generation: 0), entry)
+    let file = Key(server: serverID, path: absolutePath)
+    var markedDirect = false
+    for key in entries.keysOldestFirst where key.file == file {
+      guard let entry = entries.peek(key) else { continue }
+      if isBackedByMissingPath(entry, absolutePath: absolutePath) {
+        record(.missing(generation: 0), entry)
+        if key.fallback == nil { markedDirect = true }
+      } else if entry.state.media != nil {
+        // A reply-folder or tool fallback resolved to another real file: keep it.
+        continue
+      } else if key.fallback != nil {
+        // An unresolved fallback may still find its file; ask again, never
+        // settle it missing just because the primary path is gone.
+        entry.isStale = true
+        if entry.isWanted { askAgain(entry) }
+      } else {
+        record(.missing(generation: 0), entry)
+        markedDirect = true
+      }
+    }
+    guard !markedDirect else { return }
+    let directKey = EntryKey(file: file, fallback: nil)
+    if let direct = entries.peek(directKey) {
+      if !direct.state.isMissing { record(.missing(generation: 0), direct) }
+    } else {
+      let direct = Entry(directKey, state: .pending)
+      insert(direct)
+      record(.missing(generation: 0), direct)
+    }
   }
 
   /// Something may have written files in `directory` (every folder on the
@@ -737,11 +885,11 @@ final class MediaAvailability {
     forgetFolders(serverID)
     for key in entries.keysOldestFirst where key.server == serverID {
       guard let entry = entries.peek(key), entry.state.isMissing || entry.state.isTransient,
-            let context = entry.context, Self.couldBe(written, key: key, reference: context.reference)
+            let context = entry.context, Self.couldBe(written, key: key.file, reference: context.reference)
       else { continue }
       entry.isStale = true
       // A bare name is looked for among the paths tools used, this one first.
-      if key.path != written { entry.context?.fallbackPaths.insert(written, at: 0) }
+      if key.file.path != written { entry.context?.fallbackPaths.insert(written, at: 0) }
       if entry.isWanted { askAgain(entry) }
     }
   }
@@ -815,7 +963,7 @@ final class MediaAvailability {
     dirty = []
     for key in keys {
       guard let entry = entries.peek(key), entry.slot.state != entry.state else { continue }
-      if Self.outline(entry.slot.state) != Self.outline(entry.state) { onLayoutChange?(key) }
+      if Self.outline(entry.slot.state) != Self.outline(entry.state) { onLayoutChange?(key.file) }
       entry.slot.state = entry.state
     }
   }

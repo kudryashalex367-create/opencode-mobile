@@ -828,7 +828,7 @@ extension AgentFileCacheAndLimitTests {
     let check = await withDependencies {
       $0.mediaAvailability = store
     } operation: {
-      await AgentFileCheckClient.liveValue.check(Self.box, Self.work, AgentFileReference(path: "docs/gone.png"))
+      await AgentFileCheckClient.liveValue.check(Self.box, Self.work, AgentFileReference(path: "docs/gone.png"), [])
     }
     #expect(check == .missing)
   }

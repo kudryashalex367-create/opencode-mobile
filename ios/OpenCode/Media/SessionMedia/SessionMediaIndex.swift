@@ -175,9 +175,9 @@ nonisolated enum SessionMediaIndex {
   }
 
   private static func agentFile(_ reference: AgentFileReference, origin: SessionMediaItem.Origin, rowID: String) -> SessionMediaItem {
-    // Without its `:line`: the same file named twice is one card.
-    let file = AgentFileReference(path: reference.path)
-    return SessionMediaItem(id: "path:\(file.path)", content: .agentFile(file), origin: origin, rowID: rowID)
+    // Without its `:line`: the same file named twice is one card; a reply folder stays part of its identity.
+    let file = AgentFileReference(path: reference.path, replyFolder: reference.replyFolder)
+    return SessionMediaItem(id: "path:\(file.identityPath)", content: .agentFile(file), origin: origin, rowID: rowID)
   }
 
   private static func links(in blocks: [OpenCodeMarkdownBlock], origin: SessionMediaItem.Origin, rowID: String) -> [SessionMediaItem] {
@@ -192,7 +192,7 @@ nonisolated enum SessionMediaIndex {
     switch item.content {
     case let .image(attachment): attachment.mediaHash.map { "blob:\($0)" } ?? item.id
     case let .attachedFile(file): file.path.map { "path:" + absolute($0, in: directory) } ?? file.mediaHash.map { "blob:\($0)" } ?? item.id
-    case let .agentFile(reference): "path:" + absolute(reference.path, in: directory)
+    case let .agentFile(reference): "path:" + absolute(reference.identityPath, in: directory)
     case .link: item.id
     }
   }

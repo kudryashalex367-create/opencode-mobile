@@ -34,7 +34,7 @@ nonisolated struct ViewerFile: Equatable, Sendable {
       let project = (directory as NSString).lastPathComponent
       return parent == directory ? project : project + parent.dropFirst(directory.count)
     }
-    if let home = AgentFileReference.home(from: self.directory) ?? serverHome.flatMap({ AgentFileReference.comparableDirectory($0) }),
+    if let home = serverHome.flatMap({ AgentFileReference.comparableDirectory($0) }) ?? AgentFileReference.home(from: self.directory),
        parent == home || parent.hasPrefix(home + "/") {
       return "~" + parent.dropFirst(home.count)
     }
@@ -168,7 +168,9 @@ nonisolated struct ViewerFile: Equatable, Sendable {
     onResolved: @Sendable (AgentFileReference.Target) -> Void = { _ in }
   ) async throws -> (file: ViewerFile, request: URLRequest) {
     var activeFile = self
-    if activeFile.original(server: server) == nil, reference.isTildePath {
+    if reference.isTildePath {
+      // The server's default directory decides where ~ points, even when a
+      // session-home guess already produced a target.
       let defaultDir = await client.defaultDirectory(server)
       try Task.checkCancellation()
       if let home = AgentFileReference.home(from: defaultDir),
@@ -176,10 +178,11 @@ nonisolated struct ViewerFile: Equatable, Sendable {
         activeFile.serverHome = home
         activeFile.resolvedTarget = resolved
         onResolved(resolved)
-      } else if let directory {
+      } else if activeFile.original(server: server) == nil, let directory {
         // Last resort when the server runs under a custom $HOME outside /Users, /home, or /root:
         // newer V2 servers expand a leading ~/ server-side in fs.read.
-        let serverExpanded = AgentFileReference.Target(location: directory, relativePath: reference.path, absolutePath: reference.path)
+        let written = reference.replyFolder != nil ? reference.identityPath : reference.path
+        let serverExpanded = AgentFileReference.Target(location: directory, relativePath: written, absolutePath: written)
         activeFile.resolvedTarget = serverExpanded
         onResolved(serverExpanded)
       }
@@ -322,28 +325,82 @@ nonisolated struct ViewerFile: Equatable, Sendable {
     update(.ready(content, localURL: url))
   }
 
+  /// Whether the fallback hints that could name this relative file are
+  /// incomplete or unresolved: callers must not turn that into a missing file.
+  func fallbackIsIndeterminate(server: OpenCodeServer, client: OpenCodeClient) async -> Bool {
+    guard reference.isRelativeForFallback else { return false }
+    var fallbackHome = serverHome
+    if AgentFileLookup.hasTildeCandidate(fallbackPaths) {
+      let defaultDir = await client.defaultDirectory(server)
+      fallbackHome = AgentFileReference.home(from: defaultDir)
+    }
+    if case .indeterminate = AgentFileLookup.toolTargetResolution(
+      for: reference, in: directory, home: fallbackHome, candidates: fallbackPaths,
+      excluding: target?.absolutePath
+    ) {
+      return true
+    }
+    return false
+  }
+
   private func probeRelativeFallback(
     server: OpenCodeServer,
     client: OpenCodeClient
   ) async throws -> (target: AgentFileReference.Target, request: URLRequest, probe: AgentFileProbe)? {
     let directPath = target?.absolutePath
-    let toolTargets = AgentFileLookup.matchingToolTargets(
+    var triedPaths = directPath.map { [$0] } ?? []
+    var fallbackHome = serverHome
+    if AgentFileLookup.hasTildeCandidate(fallbackPaths) {
+      let defaultDir = await client.defaultDirectory(server)
+      try Task.checkCancellation()
+      fallbackHome = AgentFileReference.home(from: defaultDir)
+    }
+    // A reply folder is tried first for its mention; the path as written still
+    // works when the file lives at the session root.
+    if reference.replyFolder != nil {
+      let direct = reference.withoutReplyFolder
+      var candidate = direct.target(in: directory, home: fallbackHome)
+      if candidate == nil, direct.isTildePath, let home = fallbackHome {
+        candidate = direct.target(in: directory, home: home)
+      }
+      if let candidate, !triedPaths.contains(candidate.absolutePath),
+         let candidateRequest = server.fileReadRequest(candidate) {
+        do {
+          let probe = try await AgentFileLoader.probe(candidateRequest, server: server)
+          AppLog.network.notice("File fallback matched the path as written")
+          return (candidate, candidateRequest, probe)
+        } catch AgentFileError.notFound {
+          triedPaths.append(candidate.absolutePath)
+        }
+      }
+    }
+    switch AgentFileLookup.toolTargetResolution(
       for: reference,
       in: directory,
-      home: serverHome,
+      home: fallbackHome,
       candidates: fallbackPaths,
-      excluding: directPath,
+      excluding: triedPaths.first,
+      excludingAlso: Array(triedPaths.dropFirst()),
       maxCount: 2
-    )
-    for candidate in toolTargets {
-      try Task.checkCancellation()
-      guard let candidateRequest = server.fileReadRequest(candidate) else { continue }
-      do {
-        let probe = try await AgentFileLoader.probe(candidateRequest, server: server)
-        AppLog.network.notice("File fallback matched tool path: insideSession=\(AgentImagePlan.isInside(candidate, directory: directory))")
-        return (candidate, candidateRequest, probe)
-      } catch AgentFileError.notFound {
-        continue
+    ) {
+    case .ambiguous, .indeterminate:
+      // Several tool paths name different files, or one couldn't be resolved:
+      // never let a guess or find pick one of them.
+      return nil
+    case .none:
+      break
+    case let .matched(toolTargets):
+      for candidate in toolTargets {
+        try Task.checkCancellation()
+        guard !triedPaths.contains(candidate.absolutePath) else { continue }
+        guard let candidateRequest = server.fileReadRequest(candidate) else { continue }
+        do {
+          let probe = try await AgentFileLoader.probe(candidateRequest, server: server)
+          AppLog.network.notice("File fallback matched tool path: insideSession=\(AgentImagePlan.isInside(candidate, directory: directory))")
+          return (candidate, candidateRequest, probe)
+        } catch AgentFileError.notFound {
+          continue
+        }
       }
     }
     guard let directory else { return nil }
@@ -355,7 +412,7 @@ nonisolated struct ViewerFile: Equatable, Sendable {
     try Task.checkCancellation()
     guard let files = found,
           let unique = AgentFileLookup.uniqueFindMatch(for: reference, in: files, directory: directory),
-          unique.absolutePath != directPath,
+          !triedPaths.contains(unique.absolutePath),
           let uniqueRequest = server.fileReadRequest(unique)
     else { return nil }
     do {

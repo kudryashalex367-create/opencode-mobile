@@ -45,11 +45,15 @@ nonisolated extension OpenCodeMarkdownBlock {
     guard blocks.contains(where: { block in
       if case .files = block.kind { true } else { false }
     }) else { return (blocks, 0) }
+    func identities(_ file: AgentFileReference) -> [String] {
+      var values = [file.identityPath]
+      if let clean = AgentFileReference.normalized(file.identityPath) { values.append(clean) }
+      return values
+    }
     var embedded = Set<String>()
     for block in blocks {
       if case let .image(_, source) = block.kind, let file = imageFile(source), file.kind == .image {
-        embedded.insert(file.path)
-        if let clean = AgentFileReference.normalized(file.path) { embedded.insert(clean) }
+        embedded.formUnion(identities(file))
       }
     }
     guard !embedded.isEmpty else { return (blocks, 0) }
@@ -61,8 +65,7 @@ nonisolated extension OpenCodeMarkdownBlock {
       if case let .files(files) = block.kind {
         let kept = files.filter { file in
           guard file.kind == .image else { return true }
-          if embedded.contains(file.path) { return false }
-          if let clean = AgentFileReference.normalized(file.path), embedded.contains(clean) { return false }
+          if identities(file).contains(where: { embedded.contains($0) }) { return false }
           return true
         }
         if kept.count != files.count {
