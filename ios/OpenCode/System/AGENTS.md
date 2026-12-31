@@ -20,7 +20,7 @@ Several files in `OpenCode/System/` are compiled directly into app extensions th
 
 ## Canonical primitives (reuse, don't duplicate)
 
-- **Server auth, headers & client IDs in `ShareSender`:** Always reuse `OpenCodeServer.authorize(_:)` (custom headers, then Basic Auth; `Server/OpenCodeServer.swift`), and share `ServerID.newSessionID` / `newMessageID` (`Core/ServerID.swift`) with `PromptOutbox` (`Composer/PromptOutbox.swift`). The extension links no `Dependencies`, so its requests use `URLSession.shared`; the app's session configurations live in `Server/OpenCodeTransport.swift`.
+- **Server auth, headers & client IDs in `ShareSender`:** Always reuse `OpenCodeServer.authorize(_:)` (custom headers, then Basic Auth; `Server/OpenCodeServer.swift`), and share `ServerID.newSessionID` / `newMessageID` (`Core/ServerID.swift`) with `PromptOutbox` (`Composer/PromptOutbox.swift`). The extension links no `Dependencies`, so its requests use `ShareSender.liveSession`, built without a `URLCache`; the app's session configurations live in `Server/OpenCodeTransport.swift`.
 - **App Group suite & container:** Always reference `AppGroup.identifier` and `AppGroup.containerURL` (`Core/AppGroup.swift`) rather than hardcoding `"group.ai.opencode.mobilecode"` in `AppBadgeLedger`.
 - **Opaque session identifiers:** `ShareConversation.serverKey(for:)` hashes `persistenceID` with SHA-256 so raw server URLs and credentials never reach Siri, Spotlight, Share Sheet suggestions, or push payloads.
 

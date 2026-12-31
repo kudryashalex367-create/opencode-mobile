@@ -31,7 +31,7 @@ Spec: [docs/system-integrations.md](../docs/system-integrations.md).
 
 ## Invariants & traps
 
-- **Never duplicate `OpenCodeServer` auth/header helpers:** `ShareSender` must call `OpenCodeServer.authorize(_:)` (custom headers, then Basic Auth) rather than maintaining its own copy. It uses `URLSession.shared` because the extension links no `Dependencies` (and so no `OpenCodeTransport`, which owns the app's session configurations).
+- **Never duplicate `OpenCodeServer` auth/header helpers:** `ShareSender` must call `OpenCodeServer.authorize(_:)` (custom headers, then Basic Auth) rather than maintaining its own copy. It uses its own `ShareSender.liveSession` (no `URLCache`, like the app's pools) because the extension links no `Dependencies` (and so no `OpenCodeTransport`, which owns the app's session configurations).
 - **Haptics exception:** Because `OpenCodeShare` does not link `Dependencies` or `HapticsClient`, `ShareView` is the **only** place in the repository permitted to use SwiftUI `.sensoryFeedback`.
 - **Never decode a shared image at full size:** the extension has a ~120 MB memory limit. Go through `SharedImageEncoder` (downsamples from the file, or draws an in-memory `UIImage` once at the sent size); never `jpegData` or `pngData` on an original.
 - **Dictation never writes the draft while recording:** `ShareDictationController` keeps the words until Stop or Send (Cancel leaves the draft as it was), like `SessionFeature+Dictation`. The bar's scope (`MTKView`) mounts only while the bar shows.

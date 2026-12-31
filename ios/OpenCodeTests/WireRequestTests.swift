@@ -72,15 +72,12 @@ struct WireRequestTests {
     #expect(SessionNotifications.pairRetryDelay(paired: false, failures: 50) == 3_600)
   }
 
-  @Test func transportPoolsAttachDedicatedResponseCacheAndKeepMediaUncached() {
-    let pools = RotatingPools()
-    let requestCache = pools.current.request.configuration.urlCache
-    #expect(requestCache === RotatingPools.responseCache)
-    #expect(pools.current.measuredRequest.configuration.urlCache === RotatingPools.responseCache)
-    #expect(requestCache?.memoryCapacity == RotatingPools.responseCacheMemoryCapacity)
-    #expect(requestCache?.diskCapacity == RotatingPools.responseCacheDiskCapacity)
-    #expect(pools.current.media.configuration.urlCache == nil)
-    #expect(pools.current.media.configuration.requestCachePolicy == .reloadIgnoringLocalCacheData)
+  @Test func transportPoolsKeepRequestsAndMediaUncached() {
+    let pools = RotatingPools().current
+    for session in [pools.request, pools.measuredRequest, pools.media] {
+      #expect(session.configuration.urlCache == nil)
+      #expect(session.configuration.requestCachePolicy == .reloadIgnoringLocalCacheData)
+    }
   }
 
   @Test func phoneSendCarriesItsNotificationCallback() async throws {

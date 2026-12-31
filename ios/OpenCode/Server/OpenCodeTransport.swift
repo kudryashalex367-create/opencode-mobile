@@ -51,17 +51,6 @@ nonisolated final class RotatingPools: Sendable {
   /// Long enough for a task made from a pool read just before the swap to
   /// be created on it before it's invalidated.
   static let retireDelay: Duration = .seconds(2)
-  /// Sized above Apple's ~5% single-entry `URLCache` disk threshold so large
-  /// authenticated catalog responses (such as `/api/project` with inline SVG
-  /// icons, up to the server's 2 MiB ETag ceiling) stay cacheable for
-  /// `If-None-Match` / `304` revalidation across pool rotations.
-  static let responseCacheMemoryCapacity = 16 * 1024 * 1024
-  static let responseCacheDiskCapacity = 64 * 1024 * 1024
-  static let responseCache = URLCache(
-    memoryCapacity: responseCacheMemoryCapacity,
-    diskCapacity: responseCacheDiskCapacity,
-    directory: URL.cachesDirectory.appending(component: "http-cache", directoryHint: .isDirectory)
-  )
 
   private let pools: Mutex<OpenCodeTransport.Pools>
 
@@ -85,24 +74,54 @@ nonisolated final class RotatingPools: Sendable {
   }
 
   private static func make() -> OpenCodeTransport.Pools {
-    let request = URLSessionConfiguration.default
+    let request = uncached(.default)
     request.httpMaximumConnectionsPerHost = connectionsPerHost
     request.waitsForConnectivity = false
-    request.urlCache = Self.responseCache
-    let stream = URLSessionConfiguration.default
+    let stream = uncached(.default)
     // Server heartbeats reset the idle interval, not a total stream deadline.
     stream.timeoutIntervalForRequest = 90
-    let media = URLSessionConfiguration.ephemeral
-    media.urlCache = nil
-    media.requestCachePolicy = .reloadIgnoringLocalCacheData
+    let media = uncached(.ephemeral)
     media.timeoutIntervalForRequest = 20
     return OpenCodeTransport.Pools(
       request: URLSession(configuration: request),
       measuredRequest: URLSession(configuration: request),
       media: URLSession(configuration: media),
-      longPoll: URLSession(configuration: .default),
+      longPoll: URLSession(configuration: uncached(.default)),
       eventStream: URLSession(configuration: stream)
     )
+  }
+
+  /// Every pool starts here: no `URLCache`, not even the `URLCache.shared`
+  /// a default configuration inherits, so responses never land on disk.
+  private static func uncached(_ configuration: URLSessionConfiguration) -> URLSessionConfiguration {
+    configuration.urlCache = nil
+    configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+    return configuration
+  }
+}
+
+/// The HTTP caches earlier builds kept API responses in: the `http-cache`
+/// directory and the files of the default `URLCache.shared`.
+nonisolated enum LegacyResponseCache {
+  /// What `URLCache` writes in `Caches/<bundle ID>`. The directory also
+  /// holds Metal's and WebKit's caches, which stay.
+  private static let sharedCacheItems = ["Cache.db", "Cache.db-shm", "Cache.db-wal", "fsCachedData"]
+
+  /// Removes those caches from `caches`. Already gone is the usual case.
+  static func remove(in caches: URL, bundleID: String?) {
+    var items = [caches.appending(component: "http-cache", directoryHint: .isDirectory)]
+    if let bundleID, !bundleID.isEmpty {
+      let shared = caches.appending(component: bundleID, directoryHint: .isDirectory)
+      items += sharedCacheItems.map { shared.appending(component: $0) }
+    }
+    for item in items {
+      do {
+        try FileManager.default.removeItem(at: item)
+      } catch {
+        guard (error as? CocoaError)?.code != .fileNoSuchFile else { continue }
+        AppLog.network.error("Couldn’t remove the retired HTTP cache: \(OpenCodeClient.logDescription(error))")
+      }
+    }
   }
 }
 

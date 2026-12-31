@@ -462,6 +462,14 @@ fix it at once. `ServerLinkClient.resetConnections` does the same on purpose:
   `invalidateAndCancel`: a cancelled send or form reply reads as cancellation,
   which nothing retries or reconciles. Read a pool where a task is made; don't
   keep one.
+- **No HTTP cache.** Every pool is built with `urlCache = nil` and
+  `.reloadIgnoringLocalCacheData`, so `URLSession` keeps no responses in memory
+  or on disk. The share extension's own session (`ShareSender.liveSession`) is
+  built the same way. `OpenCodeApp.init` first replaces `URLCache.shared` with
+  one of zero capacity, which `URLSession.shared` and default configurations
+  inherit. Each launch removes what earlier builds left (`LegacyResponseCache`),
+  off the main thread: the `Caches/http-cache` directory and the `Cache.db*`
+  and `fsCachedData` files in `Caches/<bundle ID>`.
 - **Addresses raced again.** Whichever address answered before may be on the
   network just left.
 - **Reads go again.** An idempotent GET in flight races the request against the

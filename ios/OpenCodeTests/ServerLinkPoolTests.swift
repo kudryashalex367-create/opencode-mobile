@@ -31,6 +31,54 @@ nonisolated struct ServerLinkPoolTests {
     #expect(after.request.configuration.httpMaximumConnectionsPerHost == RotatingPools.connectionsPerHost)
   }
 
+  @Test func noPoolKeepsAURLCache() {
+    let pools = RotatingPools()
+    let before = pools.current
+    pools.reset()
+    for generation in [before, pools.current] {
+      for session in [generation.request, generation.measuredRequest, generation.media, generation.longPoll, generation.eventStream] {
+        #expect(session.configuration.urlCache == nil)
+        #expect(session.configuration.requestCachePolicy == .reloadIgnoringLocalCacheData)
+      }
+    }
+  }
+
+  @Test func theSharedURLCacheKeepsNothing() {
+    #expect(URLCache.shared.memoryCapacity == 0)
+    #expect(URLCache.shared.diskCapacity == 0)
+  }
+
+  @Test func removingTheLegacyResponseCacheLeavesOtherCaches() throws {
+    let files = FileManager.default
+    let caches = files.temporaryDirectory
+      .appending(component: "ServerLinkPoolTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? files.removeItem(at: caches) }
+    let bundleID = "com.example.app"
+    let legacy = caches.appending(component: "http-cache", directoryHint: .isDirectory)
+    let bodies = legacy.appending(component: "fsCachedData", directoryHint: .isDirectory)
+    let shared = caches.appending(component: bundleID, directoryHint: .isDirectory)
+    let sharedBodies = shared.appending(component: "fsCachedData", directoryHint: .isDirectory)
+    let databases = ["Cache.db", "Cache.db-shm", "Cache.db-wal"].map { shared.appending(component: $0) }
+    let metal = shared.appending(component: "com.apple.metal", directoryHint: .isDirectory)
+    let other = caches.appending(component: "home-snapshots.json")
+    for directory in [bodies, sharedBodies, metal] {
+      try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    for file in databases + [bodies.appending(component: "body"), sharedBodies.appending(component: "body"), other] {
+      try Data("{}".utf8).write(to: file)
+    }
+
+    // The first pass removes them; every later launch finds nothing to remove.
+    for _ in 0..<2 {
+      LegacyResponseCache.remove(in: caches, bundleID: bundleID)
+      for removed in [legacy, sharedBodies] + databases {
+        #expect(!files.fileExists(atPath: removed.path))
+      }
+      #expect(files.fileExists(atPath: metal.path))
+      #expect(files.fileExists(atPath: other.path))
+    }
+  }
+
   @Test func aResetForgetsAddressesBumpsTheEpochAndCoalescesABurst() {
     let resets = LockIsolated(0)
     let offset = LockIsolated<Duration>(.zero)
