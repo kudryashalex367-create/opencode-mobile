@@ -32,6 +32,7 @@ extension HomeFeature {
 
     case .connected:
       // A new stream may have missed events; its snapshot is the truth.
+      state.noteStreamEpochChanged()
       state.runChangesDuringRefresh = [:]
       state.jobsRefreshGate.reset()
       if !state.jobChangesDuringRefresh.isEmpty { state.jobChangesDuringRefresh = [:] }
@@ -86,11 +87,15 @@ extension HomeFeature {
 
     case let .contentBatch(sessionID, events):
       noteSessionActivityStep(&state, sessionID: sessionID, events: events)
-      // A cached session's copy follows its live events, one read per pause;
+      // A cached session's copy follows its live events by marking dirty only;
       // an uncached speculative read predates the live event and is dropped.
-      let refresh = state.transcriptCache[sessionID] == nil
-        ? cancelUncachedBackgroundRead(&state, sessionID: sessionID)
-        : refreshCachedTranscript(&state, sessionID, after: Self.cachedTranscriptRefreshDelay, force: true)
+      let refresh: Effect<Action>
+      if state.transcriptCache[sessionID] == nil {
+        refresh = cancelUncachedBackgroundRead(&state, sessionID: sessionID)
+      } else {
+        state.markTranscriptDirty(sessionID)
+        refresh = .none
+      }
       let notify = Effect<Action>.merge(notifyVoiceContentBatch(state, sessionID: sessionID, events: events), refresh)
       // Like the TUI's subagent footer, a new step means the session runs,
       // even when its start came before this stream connected. (An open
@@ -101,8 +106,8 @@ extension HomeFeature {
       return .merge(noteRunStarted(&state, sessionID: sessionID), notify)
 
     case let .messageInvalidated(sessionID):
-      // A cached copy off screen is read again before it's trusted.
-      state.noteDirtyCachedTranscript(sessionID)
+      // A cached copy off screen is stale until its next demand read.
+      state.markTranscriptDirty(sessionID)
       return .merge(
         cancelUncachedBackgroundRead(&state, sessionID: sessionID),
         forwardToSession(state, sessionID: sessionID, .messageInvalidated(sessionID: sessionID))
@@ -115,7 +120,7 @@ extension HomeFeature {
       if let snapshot = state.sessionSnapshots[sessionID], snapshot.session.revertMessageID != messageID {
         state.sessionSnapshots[sessionID]?.session.revertMessageID = messageID
       }
-      state.noteDirtyCachedTranscript(sessionID)
+      state.markTranscriptDirty(sessionID)
       let cancelStale = cancelUncachedBackgroundRead(&state, sessionID: sessionID)
       guard state.sessionDetail?.session?.id == sessionID else { return cancelStale }
       return .merge(
@@ -224,6 +229,9 @@ extension HomeFeature {
       if state.sessionDetail?.voice?.replyWatch.activeSessionIDs.contains(sessionID) == false {
         state.sessionDetail?.voice?.replyWatch.setSessionActive(sessionID, true)
       }
+      // A new turn can change the transcript (a confirmed prompt, a new
+      // output row), so a cached copy off screen is stale until read again.
+      state.markTranscriptDirty(sessionID)
       let cancelStale = cancelUncachedBackgroundRead(&state, sessionID: sessionID)
       let changed = SessionFeature.Action.familyRunStateChanged(sessionID: sessionID, isRunning: true)
       let started = noteRunStarted(&state, sessionID: sessionID)
@@ -250,7 +258,22 @@ extension HomeFeature {
       )
 
     case let .executionEnded(sessionID):
+      // A terminal edge is new transcript content (the failure or final reply
+      // row may never arrive as its own content event): mark the cached copy
+      // dirty unconditionally, even when no Live Activity demands a read, so a
+      // pre-failure copy or in-flight GET can never stay or finish current.
+      let cachedStopIsCurrent = state.cachedTranscriptIsCurrent(sessionID)
+        && state.transcriptCache[sessionID].flatMap(WorkingRun.outcome(of:)) == .interrupted
+      state.markTranscriptDirty(sessionID)
       let cancelStale = cancelUncachedBackgroundRead(&state, sessionID: sessionID)
+      // A followed run ending off screen needs its final reply once for the
+      // Live Activity's done preview; this is the only background read the
+      // transition asks for.
+      let activityPreview = refreshSessionActivityPreviewOnRunEnd(
+        &state,
+        sessionID: sessionID,
+        cachedStopIsCurrent: cachedStopIsCurrent
+      )
       if let idx = state.sessions.firstIndex(where: { $0.id == sessionID }), state.sessions[idx].busyMilliseconds != nil {
         state.sessions[idx].busyMilliseconds = nil
       }
@@ -269,7 +292,7 @@ extension HomeFeature {
       // the open session, stop its working indicator and pull the reply.
       // Unlisted members too, as for a start.
       guard let detail = state.sessionDetail, detail.session != nil else {
-        return .merge(cancelStale, refreshSnapshot(&state), notifyVoice)
+        return .merge(cancelStale, refreshSnapshot(&state), notifyVoice, activityPreview)
       }
       return .merge(
         cancelStale,
@@ -277,7 +300,8 @@ extension HomeFeature {
         receivesRunState(detail)
           ? .send(.sessionDetail(.presented(.familyRunStateChanged(sessionID: sessionID, isRunning: false))))
           : .none,
-        notifyVoice
+        notifyVoice,
+        activityPreview
       )
 
     case let .sessionRenamed(sessionID, title):
@@ -296,7 +320,7 @@ extension HomeFeature {
       } else {
         cancelSelected = .none
       }
-      state.purgeSession(sessionID)
+      let purge = state.purgeSession(sessionID)
       state.recentlyDeletedIDs.remove(sessionID)
       let voiceDeleted: Effect<Action> = state.sessionDetail?.voice?.usesSessionDelegator == true
         ? .send(.sessionDetail(.presented(.voice(.presented(.sessionDelegatorSessionDeleted(sessionID))))))
@@ -305,12 +329,12 @@ extension HomeFeature {
       // A subagent the family read hasn't listed may still own a docked request.
       guard let detail = state.sessionDetail,
             detail.familySessions.contains(where: { $0.id == sessionID }) || detail.waitingSessionIDs.contains(sessionID)
-      else { return .merge(cancelSelected, voiceDeleted, pushed) }
+      else { return .merge(cancelSelected, purge, voiceDeleted, pushed) }
       if detail.familyRootID == sessionID {
         state.sessionDetail = state.makeDraft(reason: VoiceFeature.State.MoveReason.sessionWentAway)
-        return .merge(cancelSelected, voiceDeleted)
+        return .merge(cancelSelected, purge, voiceDeleted)
       }
-      return .merge(cancelSelected, voiceDeleted, .send(.sessionDetail(.presented(.familySessionDeleted(sessionID)))), pushed)
+      return .merge(cancelSelected, purge, voiceDeleted, .send(.sessionDetail(.presented(.familySessionDeleted(sessionID)))), pushed)
 
     case let .sessionArchiveChanged(sessionID, isArchived):
       // Kept in place, so an open session stays open; the lists hide it.

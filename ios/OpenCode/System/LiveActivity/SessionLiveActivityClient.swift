@@ -20,6 +20,10 @@ enum SessionLiveActivity {
     /// The background wait found the session idle: these are its last
     /// items, read then. The stream may have stopped before its end arrived.
     var settledItems: [OpenCodeTranscriptItem]?
+    /// Off screen, the run ended and Home is reading its final reply: keep the
+    /// activity unsettled until that read resolves instead of settling it from
+    /// a possibly partial cached copy.
+    var awaitsFinalReply = false
   }
 
   /// The part of Home's state the activity shows; observing only this keeps

@@ -92,6 +92,7 @@ extension HomeFeature.State {
       }
     }
     transcriptCache.merge(restored) { current, _ in current }
+    for sessionID in restored.keys { invalidateTranscriptSlot(sessionID) }
     trimTranscriptCache()
   }
 
@@ -202,25 +203,47 @@ extension HomeFeature.State {
   }
 
   mutating func publishTranscript(sessionID: String, items: [OpenCodeTranscriptItem]) {
-    dirtyCachedTranscriptIDs.removeAll { $0 == sessionID }
     let bounded = Array(items.suffix(SessionFeature.initialFetchLimit))
     guard transcriptCache[sessionID] != bounded else { return }
     transcriptCache[sessionID] = bounded
     trimTranscriptCache()
   }
 
-  mutating func noteDirtyCachedTranscript(_ sessionID: String) {
+  /// Whether a cached copy is known to include every live change: the event
+  /// stream is live, the copy exists, and its slot's last read is still for
+  /// this stream epoch and the slot's latest version.
+  func cachedTranscriptIsCurrent(_ sessionID: String) -> Bool {
+    isEventStreamLive
+      && transcriptCache[sessionID] != nil
+      && transcriptSlots[sessionID]?.isCurrent(epoch: streamEpoch) == true
+  }
+
+  /// A new stream (or its loss) may have missed events: bumping the epoch
+  /// makes every previously stamped copy stale, even reads still in flight.
+  mutating func noteStreamEpochChanged() {
+    streamEpoch &+= 1
+  }
+
+  /// Marks an off-screen cached copy changed: its slot's version moves on, so
+  /// a read already in flight finishes stale instead of erasing this mark.
+  mutating func markTranscriptDirty(_ sessionID: String) {
     guard sessionID != topDetail?.session?.id,
           sessionID != sessionDetail?.session?.id,
           transcriptCache[sessionID] != nil,
           sessions.contains(where: { $0.id == sessionID }),
           !recentlyDeletedIDs.contains(sessionID) else { return }
-    if !dirtyCachedTranscriptIDs.contains(sessionID) {
-      dirtyCachedTranscriptIDs.append(sessionID)
-      if dirtyCachedTranscriptIDs.count > Self.dirtyCachedTranscriptLimit {
-        dirtyCachedTranscriptIDs.removeFirst(dirtyCachedTranscriptIDs.count - Self.dirtyCachedTranscriptLimit)
-      }
-    }
+    var slot = transcriptSlots[sessionID] ?? SyncSlot()
+    slot.markDirty()
+    transcriptSlots[sessionID] = slot
+  }
+
+  /// Opening a session or restoring its copy leaves the cached transcript
+  /// untrusted: the slot forgets its synced stamp and moves past any read in
+  /// flight, which the screen's own read supersedes.
+  mutating func invalidateTranscriptSlot(_ sessionID: String) {
+    guard var slot = transcriptSlots[sessionID] else { return }
+    slot.invalidate()
+    transcriptSlots[sessionID] = slot
   }
 
   mutating func trimTranscriptCache() {
@@ -238,6 +261,7 @@ extension HomeFeature.State {
       if retained.count == HomeFeature.transcriptMemoryLimit { break }
     }
     transcriptCache = transcriptCache.filter { retained.contains($0.key) }
+    transcriptSlots = transcriptSlots.filter { retained.contains($0.key) }
     unopenedSeen = unopenedSeen.filter { retained.contains($0.key) }
   }
 

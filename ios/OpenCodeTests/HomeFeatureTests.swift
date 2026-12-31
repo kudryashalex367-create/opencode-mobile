@@ -1099,7 +1099,7 @@ struct HomeFeatureTests {
 
     // A run's start and end are persisted, so a quick relaunch shows them.
     await store.send(.serverEvent(.executionStarted(sessionID: "ses_1"))) {
-      $0.activeSessionIDs = ["ses_1"]
+      $0.activeSessionIDs = ["ses_1"]; $0.transcriptSlots[session.id] = SyncSlot(version: 1)
       $0.runChangesDuringRefresh = ["ses_1": true]
       $0.$cachedHomeSnapshots.withLock {
         $0[server.persistenceID] = .init(
@@ -1120,7 +1120,7 @@ struct HomeFeatureTests {
     }
     #expect(store.state.cachedHomeSnapshot == renamedCache)
     await store.send(.serverEvent(.executionEnded(sessionID: "ses_1"))) {
-      $0.activeSessionIDs = []
+      $0.activeSessionIDs = []; $0.transcriptSlots[session.id] = SyncSlot(version: 2)
       // Re-applied over the snapshot the end requests.
       $0.runChangesDuringRefresh = ["ses_1": false]
       $0.$cachedHomeSnapshots.withLock {
@@ -1159,7 +1159,7 @@ struct HomeFeatureTests {
       let key = $0.sessionKey(session.id)
       $0.sessions = []
       $0.activeSessionIDs = []
-      $0.transcriptCache = [:]
+      $0.transcriptCache = [:]; $0.transcriptSlots = [:]
       $0.$sessionReadDates.withLock { $0[key] = nil }
       $0.$cachedHomeSnapshots.withLock { $0[server.persistenceID] = deletedCache }
     }

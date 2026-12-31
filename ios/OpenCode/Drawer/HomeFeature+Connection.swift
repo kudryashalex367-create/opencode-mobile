@@ -23,10 +23,12 @@ extension HomeFeature {
 
     case .eventStreamFailed:
       state.unsettleNotices()
+      state.noteStreamEpochChanged()
       return requestsDisconnected(state)
 
     case .connectionLost:
       state.unsettleNotices()
+      state.noteStreamEpochChanged()
       state.snapshotRefreshGate.reset()
       state.jobsRefreshGate.reset()
       if !state.jobChangesDuringRefresh.isEmpty { state.jobChangesDuringRefresh = [:] }
@@ -58,7 +60,9 @@ extension HomeFeature {
       return .none
 
     case .networkRerouted:
-      guard state.isStreaming, !state.credentialsRejected, !state.connection.isInBackground else { return .none }
+      guard state.isStreaming, !state.credentialsRejected else { return .none }
+      state.noteStreamEpochChanged()
+      guard !state.connection.isInBackground else { return .none }
       state.unsettleNotices()
       state.jobsRefreshGate.reset()
       return .merge(.cancel(id: CancelID.runningJobs), refreshSnapshot(&state, cancelsInFlight: true))
@@ -66,6 +70,7 @@ extension HomeFeature {
     case .retryConnectionTapped:
       guard !state.credentialsRejected else { return .none }
       state.unsettleNotices()
+      state.noteStreamEpochChanged()
       state.jobsRefreshGate.reset()
       return .merge(.cancel(id: CancelID.runningJobs), refreshSnapshot(&state, immediate: true, cancelsInFlight: true))
 
@@ -80,6 +85,7 @@ extension HomeFeature {
       let hiddenEffect = pruneAndScheduleHidden(&state)
       guard state.connection.resyncsWhenActive(silence: serverLink.streamSilence(state.server.persistenceID)) else { return .merge(returned, hiddenEffect) }
       state.unsettleNotices()
+      state.noteStreamEpochChanged()
       state.jobsRefreshGate.reset()
       return .merge(returned, hiddenEffect, .cancel(id: CancelID.runningJobs), refreshSnapshot(&state, immediate: true))
 
@@ -224,6 +230,8 @@ extension HomeFeature {
       snapshot.activeSessionIDs.subtract(state.recentlyDeletedIDs)
       let previousUpdatedAt = Dictionary(uniqueKeysWithValues: state.sessions.map { ($0.id, $0.updatedAt) })
       let previousIdleMilliseconds = Dictionary(uniqueKeysWithValues: state.sessions.map { ($0.id, $0.idleMilliseconds) })
+      let previousBusyMilliseconds = Dictionary(uniqueKeysWithValues: state.sessions.map { ($0.id, $0.busyMilliseconds) })
+      let previousOutcome = Dictionary(uniqueKeysWithValues: state.sessions.map { ($0.id, $0.outcome) })
       let previousActiveSessionIDs = state.activeSessionIDs
       for index in snapshot.sessions.indices {
         let sessionID = snapshot.sessions[index].id
@@ -331,6 +339,8 @@ extension HomeFeature {
       }
       let currentUpdatedAt = Dictionary(uniqueKeysWithValues: state.sessions.map { ($0.id, $0.updatedAt) })
       let currentIdleMilliseconds = Dictionary(uniqueKeysWithValues: state.sessions.map { ($0.id, $0.idleMilliseconds) })
+      let currentBusyMilliseconds = Dictionary(uniqueKeysWithValues: state.sessions.map { ($0.id, $0.busyMilliseconds) })
+      let currentOutcome = Dictionary(uniqueKeysWithValues: state.sessions.map { ($0.id, $0.outcome) })
       // Uncached background reads whose session vanished or changed status/idle/time
       // predate the snapshot and must not be adopted on tap.
       let staleUncachedReads: [Effect<Action>] = Array(state.backgroundTranscriptReads.keys).sorted().compactMap { sessionID in
@@ -342,16 +352,22 @@ extension HomeFeature {
         guard removed || updatedChanged || idleChanged || activeChanged else { return nil }
         return cancelUncachedBackgroundRead(&state, sessionID: sessionID)
       }
-      // A cached session that changed is read again rather than dropped, so
-      // opening it shows what's new without waiting for the read.
+      // A cached session whose snapshot state changed (time, idle, outcome or
+      // active status) is marked dirty unconditionally, even with no content
+      // event or Live Activity, so a snapshot-only terminal edge can't leave a
+      // pre-failure copy trusted current.
       let changedCached = state.transcriptCache.keys.filter { sessionID in
         guard let current = currentUpdatedAt[sessionID] else { return false }
-        return previousUpdatedAt[sessionID].map { $0 != current } ?? false
+        if previousUpdatedAt[sessionID].map({ $0 != current }) ?? false { return true }
+        if previousIdleMilliseconds[sessionID] != currentIdleMilliseconds[sessionID] { return true }
+        if previousBusyMilliseconds[sessionID] != currentBusyMilliseconds[sessionID] { return true }
+        if previousOutcome[sessionID] != currentOutcome[sessionID] { return true }
+        return previousActiveSessionIDs.contains(sessionID) != state.activeSessionIDs.contains(sessionID)
       }
       state.transcriptCache = state.transcriptCache.filter { currentUpdatedAt[$0.key] != nil }
-      state.dirtyCachedTranscriptIDs.removeAll { currentUpdatedAt[$0] == nil }
+      state.transcriptSlots = state.transcriptSlots.filter { currentUpdatedAt[$0.key] != nil }
       for sessionID in changedCached.sorted() {
-        state.noteDirtyCachedTranscript(sessionID)
+        state.markTranscriptDirty(sessionID)
       }
       state.restoreTranscriptCache()
       state.connectionStatus = .connected
@@ -374,9 +390,14 @@ extension HomeFeature {
       let attention = needsAttentionRefresh ? refreshAttention(state) : .none
       let jobs = needsJobsRefresh ? refreshRunningJobs(&state) : .none
       let ancestry = resolveActiveAncestry(state)
-      // A few at a time, behind the open session's own read.
-      let refreshChanged = drainDirtyCachedTranscripts(&state)
+      // Reserve a followed run's terminal read before speculative prefetch
+      // picks its targets, so the same session never gets duplicate GETs.
+      let activityPreview = refreshSessionActivityPreviewOnSnapshotEnd(
+        &state,
+        previousActiveSessionIDs: previousActiveSessionIDs
+      )
       let prefetch = prefetchTranscripts(state)
+      let resumeActivityPreview = resumeSessionActivityRunEndRead(&state)
       let voiceSnapshot = Effect<Action>.merge(
         .merge(staleUncachedReads),
         notifyVoiceSnapshot(&state, activeIDs: snapshot.activeSessionIDs),
@@ -402,7 +423,8 @@ extension HomeFeature {
           jobs,
           ancestry,
           prefetch,
-          refreshChanged,
+          activityPreview,
+          resumeActivityPreview,
           voiceSnapshot,
           detailActivity,
           subagentRuns,
@@ -414,7 +436,7 @@ extension HomeFeature {
           detailReconnected
         )
       }
-    return .merge(attention, jobs, ancestry, prefetch, refreshChanged, voiceSnapshot, detailActivity, subagentRuns, searchesServer, detailReconnected)
+    return .merge(attention, jobs, ancestry, prefetch, activityPreview, resumeActivityPreview, voiceSnapshot, detailActivity, subagentRuns, searchesServer, detailReconnected)
   }
 
   @inline(never)
