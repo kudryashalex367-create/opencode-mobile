@@ -161,6 +161,15 @@ extension SessionFeature.State {
       get { composerAttachments.sendAfterUploads }
       set { composerAttachments.sendAfterUploads = newValue }
     }
+    var sendAfterUploadsSideQuestion: PendingSideQuestion? {
+      get { composerAttachments.sendAfterUploadsSideQuestion }
+      set { composerAttachments.sendAfterUploadsSideQuestion = newValue }
+    }
+    /// Stops a send waiting on uploads, with the destination it resolved to.
+    mutating func clearSendAfterUploads() {
+      sendAfterUploads = nil
+      sendAfterUploadsSideQuestion = nil
+    }
     /// Shared files absorbed into this composer whose uploads haven't started.
     var unstartedUploadIDs: [UUID] {
       get { composerAttachments.unstartedUploadIDs }

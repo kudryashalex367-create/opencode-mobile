@@ -22,6 +22,7 @@ extension SessionFeature.State {
     /// held or locked, otherwise straight in the draft.
     mutating func showDictation(_ transcript: String) {
       if let text = dictation.show(transcript), text != draft {
+        cancelPendingCommandSend()
         draft = text
         autocomplete.setCaret(offset: nil, draftLength: (text as NSString).length)
       }
@@ -55,6 +56,7 @@ extension SessionFeature.State {
     /// Text typed into the composer by the app (a failed send coming back,
     /// a setup prompt): a running recording's words follow it.
     mutating func setTyped(_ text: String) {
+      cancelPendingCommandSend()
       if hasLiveDictation { rebaseDictation(onto: text) } else { draft = text }
     }
 
@@ -66,15 +68,47 @@ extension SessionFeature.State {
       if draft.isEmpty {
         setTyped(text)
       } else if !hasLiveDictation, !added.isEmpty, !draft.contains(added) {
+        cancelPendingCommandSend()
         draft = SharedComposerDraft.joined(draft, text)
+      }
+    }
+
+    /// Keeps a recording that couldn't go with its send as a composer
+    /// attachment, so it can ride a later send instead of being discarded.
+    mutating func stageVoiceAttachment(_ voice: OpenCodeOutgoingAttachment?) {
+      guard let voice else { return }
+      if var parked = parkedComposer {
+        guard !parked.attachments.contains(where: { $0.id == voice.id }) else { return }
+        parked.attachments.append(voice)
+        parkedComposer = parked
+      } else {
+        guard !pendingAttachments.contains(where: { $0.id == voice.id }) else { return }
+        pendingAttachments.append(voice)
       }
     }
 
     /// Words that won't be sent after all land in this composer, after
     /// what's there, with their attachments.
     mutating func keepAsDraft(_ kept: DraftState) {
+      let hasContent = !kept.text.isEmpty || !kept.attachments.isEmpty || !kept.files.isEmpty
+        || kept.location != nil || !kept.chips.isEmpty || !kept.quotes.isEmpty
       applySessionComposer { $0.append(kept) }
       if parkedComposer == nil { clearEditedUndoDraft() }
+      if hasContent { protectMergedDictation() }
+    }
+
+    /// Content landed in this composer while a recording is live or
+    /// finalizing: that content wasn't meant for the recording. Lock a held
+    /// mic and disarm any delivery a finishing recording already armed, so
+    /// neither letting go nor its last words auto-send merged content.
+    mutating func protectMergedDictation() {
+      if dictationHold != nil {
+        dictationHold?.isLocked = true
+        dictationHold?.armed = nil
+      }
+      if case .finishing(send: .some) = dictationPhase {
+        dictationPhase = .finishing(send: nil)
+      }
     }
 
     /// Takes over a recording from the screen this one replaces. Its words

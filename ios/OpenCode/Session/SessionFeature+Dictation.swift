@@ -6,6 +6,7 @@ extension SessionFeature {
   func reduceDictation(_ state: inout State, _ action: Action, _ passes: inout Bool) -> Effect<Action> {
     switch action {
     case .dictation(.micTapped):
+      state.cancelPendingCommandSend()
       if state.isDictating {
         haptics.play(.tap)
         return finishDictation(&state, send: nil)
@@ -18,6 +19,7 @@ extension SessionFeature {
       return startDictation(&state)
 
     case .dictation(.micPressBegan):
+      state.cancelPendingCommandSend()
       // A call owns the audio session while it lasts.
       guard !state.isDictating, !state.callOwnsAudio else { return .none }
       if case let .finishing(send) = state.dictationPhase {
@@ -41,6 +43,7 @@ extension SessionFeature {
       return start
 
     case .dictation(.micPressReleased):
+      state.cancelPendingCommandSend()
       guard let hold = state.dictationHold, !hold.isLocked else { return .none }
       guard state.isSceneActive else {
         // The app is leaving (or Control Center came down) and UIKit ended
@@ -102,6 +105,7 @@ extension SessionFeature {
       return .none
 
     case .dictation(.micPressCancelled):
+      state.cancelPendingCommandSend()
       guard state.dictationHold != nil, state.isDictating || state.isFinishingDictation else { return .none }
       return cancelHeldDictation(&state)
 
@@ -112,6 +116,7 @@ extension SessionFeature {
          .dictation(.sendTapped),
          .dictation(.queueTapped),
          .dictation(.ready):
+      state.cancelPendingCommandSend()
       return .none
 
     case .sceneEnteredBackground:
@@ -138,6 +143,7 @@ extension SessionFeature {
 
     case .dictation(let .stopped(errorMessage, recording, audio)) where recording != state.dictationRecording:
       guard let sending = state.sendingDictation, sending.recording == recording else { return .none }
+      state.cancelPendingCommandSend()
       state.sendingDictation = nil
       if state.isVoiceAvailable { state.dictationEndedAt = date.now }
       guard errorMessage == nil else {
@@ -161,15 +167,25 @@ extension SessionFeature {
         return keepUnsent(sending, in: &state)
       }
       // Sent through the composer's own path, with the newer recording's
-      // composer set aside and left running.
+      // composer set aside and left running. Whatever the decision leaves
+      // unconsumed goes back into the live composer without disturbing it.
       let composer = state.draftState
       state.draftState = sending.draft
       let send = sendComposer(delivery: sending.delivery, isDeferred: true, keepsDictation: true, voice: voice, in: &state)
+      let leftover = state.draftState
       state.draftState = composer
+      if !leftover.text.isEmpty || !leftover.attachments.isEmpty || !leftover.files.isEmpty
+        || leftover.location != nil || !leftover.chips.isEmpty || !leftover.quotes.isEmpty {
+        // Merging anything into the newer recording locks its hold and
+        // disarms an already-released delivery, so no release or last words
+        // can auto-send content this press didn't ask to send.
+        state.keepAsDraft(leftover)
+      }
       return send
 
     case .dictation(let .updated(transcript, _)):
       guard state.hasLiveDictation else { return .none }
+      state.cancelPendingCommandSend()
       state.showDictation(transcript)
       // A held mic's words stay in its bar until it stops, so a cancel
       // leaves the answer exactly as it was.
@@ -178,6 +194,7 @@ extension SessionFeature {
 
     case .dictation(let .stopped(errorMessage, _, audio)):
       guard state.isDictating || state.isFinishingDictation else { return .none }
+      state.cancelPendingCommandSend()
       let delivery: OpenCodeDelivery? = if case let .finishing(send) = state.dictationPhase { send } else { nil }
       state.dictationError = errorMessage
       if errorMessage != nil { haptics.play(.error) }
@@ -210,8 +227,10 @@ extension SessionFeature {
       state.dictationSendPending = true
       return .merge(stop, .send(.deferredSendReady(delivery, voice: voice)))
 
-    case let .deferredSendReady(delivery, voice):
-      return sendComposer(delivery: delivery, isDeferred: true, voice: voice, in: &state)
+    case let .deferredSendReady(delivery, voice, sideQuestion):
+      return sendComposer(
+        delivery: delivery, isDeferred: true, voice: voice, sideQuestion: sideQuestion, in: &state
+      )
 
     default:
       passes = true
