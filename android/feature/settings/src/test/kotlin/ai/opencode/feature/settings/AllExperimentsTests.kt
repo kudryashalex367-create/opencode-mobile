@@ -64,7 +64,7 @@ class AllExperimentsTests {
         store.finish()
         val left = setOf(
             ExperimentalFeature.backgroundCallIntent, ExperimentalFeature.shareScreenWithAgents, ExperimentalFeature.autoAcceptPermissions,
-            ExperimentalFeature.serverAddressLinks,
+            ExperimentalFeature.serverAddressLinks, ExperimentalFeature.glyphOtherDevices,
         )
         for (feature in listed) {
             assertEquals("$feature", feature !in left, shared.on(feature))

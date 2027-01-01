@@ -1,20 +1,35 @@
-# Glyph Interface lights (Nothing Phone (3a) and (3a) Pro)
+# Glyph Interface lights (Nothing Phones)
 
-Android-native, opt-in: when a push notification is shown, the back of a Nothing Phone (3a) or
-(3a) Pro lights a pattern for the kind of push. The web UI, the server and iOS are untouched; the
-iOS app has no Glyph Interface to drive.
+Android-native, opt-in: when a push notification is shown, the back of a Nothing Phone lights a
+pattern for the kind of push. The web UI, the server and iOS are untouched; the iOS app has no
+Glyph Interface to drive.
+
+Phone (3a) and (3a) Pro are verified on hardware. Other Nothing phones with Glyph strips (Phone
+(1), Phone (2), Phone (2a), Phone (2a) Plus, Phone (4a), Phone (4b)) are supported as an
+experiment: enable Settings › Experimental › **Glyph Interface on Other Nothing Phones** first.
+Phone (3) and Phone (4a) Pro use the Glyph Matrix API and are not supported here.
 
 ## What lights up
 
-Patterns use the Glyph SDK's channel table for `DEVICE_24111` (Phone (3a) and (3a) Pro):
-C is indices 0–19 (the long strip), A is 20–30 (the wide strip) and B is 31–35 (the short strip).
-Each frame sets all 36 channels; levels are the SDK's 0–4000 range.
+Each profile in `feature/system/glyph/GlyphSupport.kt` follows the SDK's channel table for its
+`DEVICE_*` code: `heartbeat` channels for Needs You, and an ordered `wave` strip (bottom to top)
+plus `pulse` channels for Finished and Failed. Every frame sets all of the device's channels;
+levels are the SDK's 0–4000 range.
+
+| Device | SDK code | Channels | Heartbeat | Wave | Pulse |
+| --- | --- | --- | --- | --- | --- |
+| Phone (1) | `DEVICE_20111` | 15 | A1, B1 | D1 (8) | all 15 |
+| Phone (2) | `DEVICE_22111` | 33 | A1, A2, B1 | C1 (16) | C1 + C2–C6 |
+| Phone (2a) / (2a) Plus | `DEVICE_23111` / `DEVICE_23113` | 26 | A, B | C (24) | C (24) |
+| Phone (3a) / (3a) Pro | `DEVICE_24111` | 36 | A (11) + B (5) | C (20) | C (20) |
+| Phone (4a) | `DEVICE_25111` | 6 | all 6 | A (6, bottom up) | all 6 |
+| Phone (4b) | `DEVICE_25131` | 4 | all 4 | A (4, bottom up) | all 4 |
 
 | Push | Signal | Pattern |
 | --- | --- | --- |
-| Permission or question | `NeedsYou` | Two lub-dub heartbeats on A and B |
-| Session finished | `Finished` | C fills from the bottom, holds, then fades |
-| Session failed | `Failed` | Two firm pulses of C |
+| Permission or question | `NeedsYou` | Two lub-dub heartbeats on the short channels |
+| Session finished | `Finished` | The wave strip fills from the bottom, holds, then fades |
+| Session failed | `Failed` | Two firm pulses of the pulse channels |
 | — | `Test` | All three in a row |
 
 Settings › Notifications › Glyph Interface has a Test row per pattern (Needs You, Finished, Failed)
@@ -22,8 +37,8 @@ plus Test All in a Row while Session Lights is on, so each pattern can be checke
 
 ## How it works
 
-- `feature/system/glyph/GlyphPatterns` is pure Kotlin and unit-tested (`GlyphPatternsTest`): the
-  frames and their timings for each signal.
+- `feature/system/glyph/GlyphProfiles` matches `Build.MODEL` to a device profile; `GlyphPatterns`
+  is pure Kotlin and unit-tested (`GlyphPatternsTest`) for every profile's frames and timings.
 - `feature/system/glyph/GlyphService` is a foreground service (`specialUse`). Nothing's Glyph SDK
   only lights Glyphs for an app in the foreground; a foreground service passes that check, which
   is also how the community GlyphKit and tinyGlyph apps keep lights on with the screen off. The
@@ -33,9 +48,10 @@ plus Test All in a Row while Session Lights is on, so each pattern can be checke
   shown, so pushes for the session on screen, blocked notifications and stale pushes light
   nothing. `GlyphService` is also started at process startup while the setting is on
   (`OpenCodeApplication`), so an FCM push in the background reaches a running service.
-- `Settings › Notifications › Glyph Interface` only appears on a supported phone
-  (`Common.is24111()`, Android 14+): a Session Lights switch (off by default,
-  `SharedKeys.glyphLights`) and Test Lights while it's on.
+- `Settings › Notifications › Glyph Interface` appears on Phone (3a) / (3a) Pro (Android 14+),
+  and on the other strip phones only while the experimental switch is on: a Session Lights
+  switch (off by default, `SharedKeys.glyphLights`) and Test Lights while it's on. Turning the
+  experimental switch off stops the service and clears Session Lights on those phones.
 - Flip to Glyph: when the screen is off and `led_effect_gestures_flip_ebable=1`, Nothing OS
   lights its own notification glow for the sound and switches the matrix off about 0.3 s into a
   pattern. `GlyphService` waits 2 s in that case so the pattern runs after the system glow; screen
@@ -47,7 +63,9 @@ plus Test All in a Row while Session Lights is on, so each pattern can be checke
    (`isDebuggable=false`) with the application id `ai.opencode.mobilecode.glyph` and the name
    "OpenCode Glyph", so it installs beside a Play build and updates earlier `.glyph` builds in
    place (the earlier `.debug` fork builds are a separate app).
-2. Settings › Notifications › Glyph Interface › Session Lights, then Test Lights.
+2. Settings › Notifications › Glyph Interface › Session Lights, then Test Lights. On another
+   Nothing strip phone, first enable Settings › Experimental › Glyph Interface on Other Nothing
+   Phones; the patterns there follow the SDK channel table and are unverified on that model.
 3. On Android 14/15, Nothing's SDK debug key is `test` in the manifest; enable its debug mode once:
    `adb shell settings put global nt_glyph_interface_debug_enable 1` (it turns itself off after
    48 hours). No key is needed from Android 16 on, and the manifest keeps the `NothingKey`

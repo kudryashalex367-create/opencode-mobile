@@ -42,7 +42,9 @@ fun NotificationSettingsView(store: SettingsStore) {
     val glyphLights = remember { dependency(GlyphLightsClient) }
     val glyphOn by remember { shared(SharedKeys.glyphLights).flow }.collectAsState()
     val glyphSection = stringResource(R.string.settings_glyph_lights_section)
-    val glyphFooter = stringResource(R.string.settings_glyph_lights_footer)
+    val glyphFooter = stringResource(
+        if (glyphLights.isVerified) R.string.settings_glyph_lights_footer else R.string.settings_glyph_lights_footer_experimental,
+    )
     val footer = when {
         unsupported -> stringResource(R.string.settings_notifications_unsupported_footer)
         blocked -> stringResource(R.string.settings_notifications_blocked_footer)

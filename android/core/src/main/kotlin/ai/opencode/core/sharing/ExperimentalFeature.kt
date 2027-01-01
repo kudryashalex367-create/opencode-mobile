@@ -73,6 +73,13 @@ enum class ExperimentalFeature(
     inAppBrowser("in-app-browser", R.string.core_experiment_in_app_browser_title, ExperimentalGroup.transcript, "safari"),
     mediaCarousel("media-carousel", R.string.core_experiment_media_carousel_title, ExperimentalGroup.transcript, "rectangle.stack"),
 
+    // Device
+    glyphOtherDevices(
+        "glyph-other-devices", R.string.core_experiment_glyph_other_devices_title, ExperimentalGroup.device, "bolt.fill",
+        // Lights the Glyph Interface on Nothing phones other than the verified 3a / 3a Pro.
+        joinsAll = false,
+    ),
+
     // Removed; kept only until the modules that still read them port the removal.
 
     /** Never on. */

@@ -18,7 +18,6 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.nothing.ketchum.Glyph
 import com.nothing.ketchum.GlyphException
 import com.nothing.ketchum.GlyphManager
 import kotlinx.coroutines.CancellationException
@@ -94,7 +93,8 @@ internal class GlyphService : Service() {
         scope.cancel()
         val sdk = manager
         if (sdk != null) {
-            runCatching { if (sessionOpen) sdk.setFrameColors(IntArray(GlyphPatterns.CHANNELS)) }
+            val channels = GlyphSupport.profile?.channels
+            runCatching { if (sessionOpen && channels != null) sdk.setFrameColors(IntArray(channels)) }
             runCatching { if (sessionOpen) sdk.closeSession() }
             runCatching { if (initialized) sdk.unInit() }
         }
@@ -113,8 +113,9 @@ internal class GlyphService : Service() {
     private suspend fun ready(sdk: GlyphManager): Boolean {
         connect(sdk)
         if (withTimeoutOrNull(CONNECT_TIMEOUT) { connected.await() } == null) return false
+        val profile = GlyphSupport.activeProfile ?: return false
         if (!registered) {
-            registered = runCatching { sdk.register(Glyph.DEVICE_24111) }.getOrDefault(false)
+            registered = runCatching { sdk.register(profile.registerDevice) }.getOrDefault(false)
             if (!registered) {
                 AppLog.app.info { "Glyph registration refused" }
                 return false
@@ -132,14 +133,15 @@ internal class GlyphService : Service() {
     }
 
     private suspend fun play(sdk: GlyphManager, signal: GlyphSignal) {
+        val profile = GlyphSupport.activeProfile ?: return
         if (systemGlyphPlaysFirst()) delay(SYSTEM_GLYPH_SETTLE)
         if (!ready(sdk)) return
         try {
-            for (frame in GlyphPatterns.frames(signal)) {
+            for (frame in GlyphPatterns.frames(signal, profile)) {
                 sdk.setFrameColors(frame.levels)
                 delay(frame.durationMillis)
             }
-            sdk.setFrameColors(IntArray(GlyphPatterns.CHANNELS))
+            sdk.setFrameColors(IntArray(profile.channels))
             AppLog.app.info { "Glyph played signal=${signal.name}" }
         } catch (error: CancellationException) {
             throw error

@@ -4,58 +4,57 @@ package ai.opencode.feature.system.glyph
 internal class GlyphFrame(val levels: IntArray, val durationMillis: Long)
 
 /**
- * Light patterns for the Nothing Phone (3a) and (3a) Pro, using the SDK's channel table:
- * C (indices 0–19) is the long strip, A (20–30) the wide one and B (31–35) the short one.
- * Levels are the 12-bit values `setFrameColors` takes, 0 to [MAX].
+ * Light patterns for the Nothing phones with Glyph strip channels, using each device's channel
+ * table ([GlyphProfile]). Levels are the 12-bit values `setFrameColors` takes, 0 to [MAX].
  */
 internal object GlyphPatterns {
-    const val CHANNELS = 36
     const val MAX = 4000
     private const val SOFT = 1600
     private const val DIM = 900
-    private val c = 0..19
-    private val a = 20..30
-    private val b = 31..35
 
     /** The frames to play for [signal], in order; the last frame can leave channels lit. */
-    fun frames(signal: GlyphSignal): List<GlyphFrame> = when (signal) {
-        GlyphSignal.NeedsYou -> heartbeat()
-        GlyphSignal.Finished -> wave()
-        GlyphSignal.Failed -> twoPulses()
-        GlyphSignal.Test -> heartbeat() + off(300) + wave() + off(300) + twoPulses()
+    fun frames(signal: GlyphSignal, profile: GlyphProfile): List<GlyphFrame> = when (signal) {
+        GlyphSignal.NeedsYou -> heartbeat(profile)
+        GlyphSignal.Finished -> wave(profile)
+        GlyphSignal.Failed -> twoPulses(profile)
+        GlyphSignal.Test -> heartbeat(profile) + off(profile, 300) + wave(profile) + off(profile, 300) + twoPulses(profile)
     }
 
-    /** A lub-dub across the two short strips. */
-    private fun heartbeat(): List<GlyphFrame> = buildList {
+    /** A lub-dub across the device's short accents. */
+    private fun heartbeat(profile: GlyphProfile): List<GlyphFrame> = buildList {
         repeat(2) {
-            add(frame(170, a to MAX, b to MAX))
-            add(frame(110, a to DIM, b to DIM))
-            add(off(140))
+            add(frame(profile, 170, profile.heartbeat to MAX))
+            add(frame(profile, 110, profile.heartbeat to DIM))
+            add(off(profile, 140))
         }
     }
 
     /** The long strip fills from the bottom, holds, then fades. */
-    private fun wave(): List<GlyphFrame> = buildList {
-        for (last in 0 until 20 step 2) add(frame(40, (0..last) to MAX))
-        add(frame(160, c to MAX))
-        add(frame(110, c to SOFT))
-        add(frame(140, c to DIM))
+    private fun wave(profile: GlyphProfile): List<GlyphFrame> = buildList {
+        val strip = profile.wave
+        val stepSize = if (strip.size >= 12) 2 else 1
+        for (last in 0 until strip.size step stepSize) {
+            add(frame(profile, 40, strip.subList(0, last + 1) to MAX))
+        }
+        add(frame(profile, 160, strip to MAX))
+        add(frame(profile, 110, strip to SOFT))
+        add(frame(profile, 140, strip to DIM))
     }
 
-    /** Two firm pulses of the whole long strip. */
-    private fun twoPulses(): List<GlyphFrame> = listOf(
-        frame(220, c to MAX),
-        off(180),
-        frame(220, c to MAX),
+    /** Two firm pulses of the device's main strip. */
+    private fun twoPulses(profile: GlyphProfile): List<GlyphFrame> = listOf(
+        frame(profile, 220, profile.pulse to MAX),
+        off(profile, 180),
+        frame(profile, 220, profile.pulse to MAX),
     )
 
-    private fun frame(durationMillis: Long, vararg lights: Pair<IntRange, Int>): GlyphFrame {
-        val levels = IntArray(CHANNELS)
+    private fun frame(profile: GlyphProfile, durationMillis: Long, vararg lights: Pair<List<Int>, Int>): GlyphFrame {
+        val levels = IntArray(profile.channels)
         for ((channels, level) in lights) {
             for (channel in channels) levels[channel] = level
         }
         return GlyphFrame(levels, durationMillis)
     }
 
-    private fun off(durationMillis: Long) = GlyphFrame(IntArray(CHANNELS), durationMillis)
+    private fun off(profile: GlyphProfile, durationMillis: Long) = GlyphFrame(IntArray(profile.channels), durationMillis)
 }

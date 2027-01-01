@@ -121,6 +121,9 @@ fun ExperimentalSettingsView(store: SettingsStore, focus: ExperimentalFeature?) 
         settingsSection(key = ExperimentalGroup.transcript, header = header(ExperimentalGroup.transcript)) {
             toggles(ExperimentalGroup.transcript, leadingDivider = false)
         }
+        settingsSection(key = ExperimentalGroup.device, header = header(ExperimentalGroup.device)) {
+            toggles(ExperimentalGroup.device, leadingDivider = false)
+        }
     }
 }
 
@@ -175,6 +178,7 @@ val ExperimentalGroup.tint: SettingsTint
         ExperimentalGroup.calls -> SettingsTint.Green
         ExperimentalGroup.transcript -> SettingsTint.Orange
         ExperimentalGroup.drawer -> SettingsTint.Purple
+        ExperimentalGroup.device -> SettingsTint.Yellow
     }
 
 /**

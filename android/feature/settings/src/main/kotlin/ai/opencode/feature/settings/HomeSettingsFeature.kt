@@ -127,6 +127,9 @@ class HomeSettingsFeature : Reducer<HomeSettingsFeature.State, HomeSettingsFeatu
         if (feature == ExperimentalFeature.soundEffects) {
             if (ExperimentalFeature.soundEffects.isActive(on)) soundEffects.prepare()
         }
+        if (feature == ExperimentalFeature.glyphOtherDevices && !on && !glyphLights.isVerified) {
+            if (setShared(SharedKeys.glyphLights, false)) glyphLights.setEnabled(false)
+        }
         return Effect.none()
     }
 

@@ -2,66 +2,125 @@ package ai.opencode.feature.system.glyph
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The Glyph Interface frames for the Nothing Phone (3a): C is 0–19, A is 20–30 and B is 31–35. */
+/** The Glyph Interface frames for every strip phone profile. */
 class GlyphPatternsTest {
-    private val c = 0..19
-    private val a = 20..30
-    private val b = 31..35
+    private val profiles = listOf(
+        GlyphProfiles.phone1,
+        GlyphProfiles.phone2,
+        GlyphProfiles.phone2a,
+        GlyphProfiles.phone2aPlus,
+        GlyphProfiles.phone3a,
+        GlyphProfiles.phone4a,
+        GlyphProfiles.phone4b,
+    )
 
-    @Test fun everyFrameShapesOneOfThirtySixChannelsWithinRange() {
-        for (signal in GlyphSignal.entries) {
-            val frames = GlyphPatterns.frames(signal)
-            assertTrue("$signal has no frames", frames.isNotEmpty())
-            for (frame in frames) {
-                assertEquals(36, frame.levels.size)
-                assertTrue(frame.durationMillis > 0)
-                assertTrue(frame.levels.all { it in 0..GlyphPatterns.MAX })
+    @Test fun everyFrameShapesItsProfilesChannelsWithinRange() {
+        for (profile in profiles) {
+            for (signal in GlyphSignal.entries) {
+                val frames = GlyphPatterns.frames(signal, profile)
+                assertTrue("${profile.id} $signal has no frames", frames.isNotEmpty())
+                for (frame in frames) {
+                    assertEquals("${profile.id} $signal", profile.channels, frame.levels.size)
+                    assertTrue(frame.durationMillis > 0)
+                    assertTrue(frame.levels.all { it in 0..GlyphPatterns.MAX })
+                }
             }
         }
     }
 
-    @Test fun needsYouBeatsTheShortStripsOnly() {
-        val frames = GlyphPatterns.frames(GlyphSignal.NeedsYou)
-        val lit = litChannels(frames)
-        assertTrue(lit.all { it in a || it in b })
-        assertTrue(frames.any { frame -> a.all { frame.levels[it] == GlyphPatterns.MAX } && b.all { frame.levels[it] == GlyphPatterns.MAX } })
-        assertFalse(frames.any { frame -> c.any { frame.levels[it] > 0 } })
-        assertTrue(duration(frames) in 500..1500)
-    }
-
-    @Test fun finishedFillsTheLongStripFromTheBottom() {
-        val frames = GlyphPatterns.frames(GlyphSignal.Finished)
-        val lit = litChannels(frames)
-        assertTrue(lit.all { it in c })
-        // Each wave frame lights a growing prefix of the strip, starting from index 0.
-        val wave = frames.filter { frame -> c.any { frame.levels[it] == GlyphPatterns.MAX } }
-        assertTrue(wave.size > 2)
-        for (frame in wave.take(wave.size - 1)) {
-            val levels = c.map { frame.levels[it] }
-            val firstDark = levels.indexOf(0)
-            if (firstDark >= 0) assertTrue(levels.drop(firstDark).all { it == 0 })
+    @Test fun needsYouBeatsTheHeartbeatChannelsOnly() {
+        for (profile in profiles) {
+            val frames = GlyphPatterns.frames(GlyphSignal.NeedsYou, profile)
+            val lit = litChannels(frames)
+            assertTrue("${profile.id}: $lit", lit.all { it in profile.heartbeat })
+            assertTrue(frames.any { frame -> profile.heartbeat.all { frame.levels[it] == GlyphPatterns.MAX } })
+            assertFalse(frames.any { frame -> frame.levels.indices.any { it !in profile.heartbeat && frame.levels[it] > 0 } })
+            assertTrue(duration(frames) in 500..1500)
         }
-        assertTrue(frames.any { frame -> c.all { frame.levels[it] == GlyphPatterns.MAX } })
-        assertTrue(duration(frames) in 500..1500)
     }
 
-    @Test fun failedPulsesTheLongStripTwice() {
-        val frames = GlyphPatterns.frames(GlyphSignal.Failed)
-        val lit = litChannels(frames)
-        assertTrue(lit.all { it in c })
-        assertEquals(2, frames.count { frame -> c.all { frame.levels[it] == GlyphPatterns.MAX } })
-        assertTrue(duration(frames) in 400..1000)
+    @Test fun finishedFillsTheWaveStripFromItsFirstChannel() {
+        for (profile in profiles) {
+            val frames = GlyphPatterns.frames(GlyphSignal.Finished, profile)
+            val lit = litChannels(frames)
+            assertTrue("${profile.id}: $lit", lit.all { it in profile.wave })
+            // Each wave frame lights a growing prefix of the ordered strip.
+            val wave = frames.filter { frame -> profile.wave.any { frame.levels[it] == GlyphPatterns.MAX } }
+            assertTrue("${profile.id} wave frames", wave.size > 2)
+            val order = profile.wave
+            for (frame in wave.take(wave.size - 1)) {
+                val levels = order.map { frame.levels[it] }
+                val firstDark = levels.indexOf(0)
+                if (firstDark >= 0) assertTrue(levels.drop(firstDark).all { it == 0 })
+            }
+            assertTrue(frames.any { frame -> profile.wave.all { frame.levels[it] == GlyphPatterns.MAX } })
+            assertTrue(duration(frames) in 500..1500)
+        }
+    }
+
+    @Test fun failedPulsesThePulseChannelsTwice() {
+        for (profile in profiles) {
+            val frames = GlyphPatterns.frames(GlyphSignal.Failed, profile)
+            val lit = litChannels(frames)
+            assertTrue("${profile.id}: $lit", lit.all { it in profile.pulse })
+            assertEquals(2, frames.count { frame -> profile.pulse.all { frame.levels[it] == GlyphPatterns.MAX } })
+            assertTrue(duration(frames) in 400..1000)
+        }
     }
 
     @Test fun testPlaysEveryPatternWithPausesBetween() {
-        val frames = GlyphPatterns.frames(GlyphSignal.Test)
-        val expected = GlyphSignal.entries.filter { it != GlyphSignal.Test }.sumOf { duration(GlyphPatterns.frames(it)) } + 600
-        assertEquals(expected, duration(frames))
-        assertTrue(frames.any { frame -> c.any { frame.levels[it] > 0 } })
-        assertTrue(frames.any { frame -> a.any { frame.levels[it] > 0 } })
+        for (profile in profiles) {
+            val frames = GlyphPatterns.frames(GlyphSignal.Test, profile)
+            val expected = GlyphSignal.entries
+                .filter { it != GlyphSignal.Test }
+                .sumOf { duration(GlyphPatterns.frames(it, profile)) } + 600
+            assertEquals(expected, duration(frames))
+            assertTrue(frames.any { frame -> profile.heartbeat.any { frame.levels[it] > 0 } })
+            assertTrue(frames.any { frame -> profile.wave.any { frame.levels[it] > 0 } })
+        }
+    }
+
+    @Test fun phone3aKeepsItsVerifiedLayout() {
+        val profile = GlyphProfiles.phone3a
+        assertEquals(36, profile.channels)
+        assertEquals((0..19).toList(), profile.wave)
+        assertEquals((20..35).toList(), profile.heartbeat)
+        assertEquals((0..19).toList(), profile.pulse)
+        assertTrue(profile.verified)
+    }
+
+    @Test fun modelsSelectProfilesAndMatrixPhonesStayOut() {
+        assertEquals(GlyphProfiles.phone1, GlyphProfiles.forModel(com.nothing.ketchum.Glyph.DEVICE_20111))
+        assertEquals(GlyphProfiles.phone2, GlyphProfiles.forModel(com.nothing.ketchum.Glyph.DEVICE_22111))
+        assertEquals(GlyphProfiles.phone2, GlyphProfiles.forModel(com.nothing.ketchum.Glyph.DEVICE_22111I))
+        assertEquals(GlyphProfiles.phone2a, GlyphProfiles.forModel(com.nothing.ketchum.Glyph.DEVICE_23111))
+        assertEquals(GlyphProfiles.phone2aPlus, GlyphProfiles.forModel(com.nothing.ketchum.Glyph.DEVICE_23113))
+        assertEquals(GlyphProfiles.phone3a, GlyphProfiles.forModel(com.nothing.ketchum.Glyph.DEVICE_24111))
+        assertEquals(GlyphProfiles.phone4a, GlyphProfiles.forModel(com.nothing.ketchum.Glyph.DEVICE_25111))
+        assertEquals(GlyphProfiles.phone4b, GlyphProfiles.forModel(com.nothing.ketchum.Glyph.DEVICE_25131))
+        assertNull("Phone (3) is Glyph Matrix", GlyphProfiles.forModel(com.nothing.ketchum.Glyph.DEVICE_23112))
+        assertNull("Phone (4a) Pro is Glyph Matrix", GlyphProfiles.forModel(com.nothing.ketchum.Glyph.DEVICE_25111p))
+        assertNull(GlyphProfiles.forModel("Pixel 9"))
+    }
+
+    @Test fun everyProfileHasDistinctChannelsAndAValidLayout() {
+        val ids = profiles.map { it.id }
+        assertEquals(ids.size, ids.toSet().size)
+        val registers = profiles.map { it.registerDevice }
+        assertEquals(registers.size, registers.toSet().size)
+        for (profile in profiles) {
+            val all = (profile.heartbeat + profile.wave + profile.pulse).toSet()
+            assertTrue("${profile.id}", all.all { it in 0 until profile.channels })
+            assertTrue("${profile.id}", profile.heartbeat.isNotEmpty())
+            assertTrue("${profile.id}", profile.wave.isNotEmpty())
+            assertTrue("${profile.id}", profile.pulse.isNotEmpty())
+            assertNotNull(profile.id)
+        }
     }
 
     private fun litChannels(frames: List<GlyphFrame>): Set<Int> = buildSet {

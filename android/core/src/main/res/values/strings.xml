@@ -29,6 +29,7 @@
     <string name="core_experiment_terminal_title">Terminal</string>
     <string name="core_experiment_in_app_browser_title">In-App Browser</string>
     <string name="core_experiment_media_carousel_title">Media Carousel</string>
+    <string name="core_experiment_glyph_other_devices_title">Glyph Interface on Other Nothing Phones</string>
     <string name="core_experiment_since_you_left_title">Since You Left</string>
     <string name="core_experiment_session_switcher_title">Session Switcher</string>
     <string name="core_experiment_server_title_switch_title">Title Is the Switch</string>
@@ -36,6 +37,7 @@
     <string name="core_experiment_group_calls_title">Calls</string>
     <string name="core_experiment_group_transcript_title">Transcript</string>
     <string name="core_experiment_group_drawer_title">Drawer</string>
+    <string name="core_experiment_group_device_title">Device</string>
 
     <!-- Themes and appearance -->
     <string name="core_theme_system_title">System</string>
