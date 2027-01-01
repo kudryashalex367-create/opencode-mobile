@@ -36,6 +36,10 @@ plus Test All in a Row while Session Lights is on, so each pattern can be checke
 - `Settings › Notifications › Glyph Interface` only appears on a supported phone
   (`Common.is24111()`, Android 14+): a Session Lights switch (off by default,
   `SharedKeys.glyphLights`) and Test Lights while it's on.
+- Flip to Glyph: when the screen is off and `led_effect_gestures_flip_ebable=1`, Nothing OS
+  lights its own notification glow for the sound and switches the matrix off about 0.3 s into a
+  pattern. `GlyphService` waits 2 s in that case so the pattern runs after the system glow; screen
+  on or Flip to Glyph off starts at once.
 
 ## Enabling on the phone
 
@@ -61,10 +65,18 @@ dependency line until Nothing's terms are clear.
 - Test rows: `Test Needs You` → `Glyph played signal=NeedsYou`, `Test Finished` → `Finished`,
   `Test Failed` → `Failed`, `Test All in a Row` → `Test`.
 - Pushes: `Push type=turn` (finished) → `Glyph played signal=Finished`; a failed turn →
-  `Glyph played signal=Failed`; `Push type=permission` → `Glyph played signal=NeedsYou`. The first
-  frame reaches the lights within milliseconds of the push; the SDK's `setLightFrame` shows the
-  36-channel frames on the system service.
+  `Glyph played signal=Failed`; `Push type=permission` → `Glyph played signal=NeedsYou`. With the
+  screen on the first frame reaches the lights within milliseconds of the push; the SDK's
+  `setLightFrame` shows the 36-channel frames on the system service.
 - Screen off (Doze): the same push still shows and plays.
+- Flip to Glyph (`led_effect_gestures_flip_ebable=1`, screen off): the system started its own
+  glow (`play glyph url = content://settings/system/notification_sound`,
+  `setLightExtensionState [102]`) and switched the matrix off
+  (`setLightFrame[115] … [0,0,0,0,0]`) about 0.3 s into a pattern. With Flip to Glyph off the
+  pattern played in full at once. With `806f3e0` the service waited 2 s and played all 14
+  `Finished` frames (`20:43:59.835`–`20:44:00.759`) after the system glow ended (`20:43:58.978`);
+  a permission-then-finished pair (`20:44:15`/`20:44:19`) played `NeedsYou` and `Finished` in
+  full after each system glow.
 - Process killed (`kill -9`): the FCM push starts the process, `GlyphService` comes back as a
   foreground service and plays the pattern.
 - After a reboot the service isn't running until the first FCM push (or the app opening): the
