@@ -147,6 +147,7 @@ private fun SettingsPageContent(store: SettingsStore, page: SettingsPage) {
         SettingsPage.CallHistory -> CallHistoryView(store)
         is SettingsPage.CallReplay -> CallReplayView(store, page.log)
         SettingsPage.Notifications -> NotificationSettingsView(store)
+        SettingsPage.Updates -> UpdatesSettingsView(store)
         SettingsPage.WhatsNew -> WhatsNewListPage(store)
         is SettingsPage.WhatsNewDetail -> WhatsNewDetailPage(store, page.entryID)
         SettingsPage.WhatsNewSmallerChanges -> WhatsNewSmallerListPage(store)
@@ -298,6 +299,14 @@ private fun SettingsRootPage(store: SettingsStore) {
             }
             settingsSection(key = "whats-new") {
                 SettingsRow(stringResource(R.string.settings_whats_new_title), "sparkles", SettingsTint.Orange, modifier = returnFocus.on(SettingsPage.WhatsNew)) { push(SettingsPage.WhatsNew) }
+            }
+            settingsSection(key = "updates") {
+                SettingsRow(
+                    stringResource(R.string.settings_updates_title),
+                    "arrow.triangle.2.circlepath",
+                    SettingsTint.Blue,
+                    modifier = returnFocus.on(SettingsPage.Updates),
+                ) { push(SettingsPage.Updates) }
             }
             settingsSection(
                 key = "experimental",

@@ -63,6 +63,7 @@ sealed interface SettingsPage {
     /** Settings › Voice › Call History › one call (`VoiceCallReplayView`, `:feature:voice`). */
     data class CallReplay(val log: VoiceCallLog) : SettingsPage
     data object Notifications : SettingsPage
+    data object Updates : SettingsPage
     data object WhatsNew : SettingsPage
     /** One entry's page in What's New. */
     data class WhatsNewDetail(val entryID: String) : SettingsPage
@@ -108,6 +109,7 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         /** The title of the session Open at Launch names on this server, while one is named. Home fills it. */
         val openAtLaunchTitle: String? = null,
         val whatsNew: WhatsNewFeature.State = WhatsNewFeature.State(),
+        val update: UpdateFeature.State = UpdateFeature.State(),
         val serverDetails: ServerDetailsFeature.State? = null,
         val connections: ConnectionsFeature.State? = null,
         val modelVisibility: ModelVisibilityFeature.State? = null,
@@ -163,6 +165,7 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         data object ShowSettingsRoot : Action
 
         data class Settings(val action: HomeSettingsFeature.Action) : Action
+        data class Update(val action: UpdateFeature.Action) : Action
         data class WhatsNew(val action: WhatsNewFeature.Action) : Action
         data class ServerDetails(val action: ServerDetailsFeature.Action) : Action
         data class Connections(val action: ConnectionsFeature.Action) : Action
@@ -213,6 +216,13 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
             action = { (it as? Action.WhatsNew)?.action },
             embed = { Action.WhatsNew(it) },
             child = WhatsNewFeature(),
+        ),
+        scope(
+            state = { it.update },
+            setState = { s, c -> s.copy(update = c) },
+            action = { (it as? Action.Update)?.action },
+            embed = { Action.Update(it) },
+            child = UpdateFeature(),
         ),
         scope(
             state = { it.voice },
@@ -339,7 +349,7 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
             }
         }
         is Action.WhatsNew -> whatsNew(state, action.action)
-        is Action.ServerDetails, is Action.ModelVisibility, is Action.Transcription, is Action.Voice -> Reduced(state)
+        is Action.ServerDetails, is Action.ModelVisibility, is Action.Transcription, is Action.Voice, is Action.Update -> Reduced(state)
         is Action.Connections -> {
             val child = action.action
             val connected = child is ConnectionsFeature.Action.ConnectFinished && child.status == OpenCodeOAuthStatus.Complete

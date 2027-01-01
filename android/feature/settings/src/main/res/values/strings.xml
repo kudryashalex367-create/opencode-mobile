@@ -359,4 +359,21 @@
     <string name="settings_glyph_lights_test_finished">Test Finished · Wave on C</string>
     <string name="settings_glyph_lights_test_failed">Test Failed · Two Pulses on C</string>
     <string name="settings_glyph_lights_test_all">Test All in a Row</string>
+    <!-- Settings › Updates (Glyph lights fork GitHub Releases). -->
+    <string name="settings_updates_title">Updates</string>
+    <string name="settings_updates_current_version">Installed version</string>
+    <string name="settings_updates_check">Check for Updates</string>
+    <string name="settings_updates_checking">Checking for Updates…</string>
+    <string name="settings_updates_up_to_date">You’re up to date</string>
+    <string name="settings_updates_available">Version %1$s is available</string>
+    <string name="settings_updates_ready">Downloaded and verified</string>
+    <string name="settings_updates_download">Download Update</string>
+    <string name="settings_updates_downloading">Downloading Update… %1$d%%</string>
+    <string name="settings_updates_install">Install Update</string>
+    <string name="settings_updates_permission_hint">Allow OpenCode Glyph to install unknown apps in Settings, then tap Install Update again.</string>
+    <string name="settings_updates_footer">Updates come from this fork’s stable GitHub Releases. Android asks you to confirm each install; the downloaded APK is checked against its SHA-256 first.</string>
+    <string name="settings_updates_error_check">Couldn’t check for updates</string>
+    <string name="settings_updates_error_download">Couldn’t download the update</string>
+    <string name="settings_updates_error_checksum">The download didn’t match its SHA-256</string>
+    <string name="settings_updates_error_install">Couldn’t open the installer</string>
 </resources>

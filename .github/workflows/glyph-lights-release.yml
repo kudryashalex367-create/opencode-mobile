@@ -79,6 +79,17 @@ jobs:
           title="Android Glyph lights · ${short} · APK"
           cp android/app/build/outputs/apk/glyph/app-glyph.apk "$apk"
           sha=$(sha256sum "$apk" | cut -d' ' -f1)
+          version_name="${OC_VERSION_NAME:-0.9.2-glyph}"
+          cat > glyph-update.json <<EOF
+          {
+            "versionCode": ${GITHUB_RUN_NUMBER},
+            "versionName": "${version_name}",
+            "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/${apk}",
+            "sha256": "${sha}",
+            "commit": "${GITHUB_SHA}",
+            "publishedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          EOF
           notes=$(cat <<EOF
           R8-optimized build of commit [${short}](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) (\`${GITHUB_REF_NAME}\`). The commit the release points at is the APK's source; it updates earlier \`.glyph\` builds in place.
 
@@ -92,7 +103,7 @@ jobs:
           )
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release edit "$tag" --title "$title" --notes "$notes" --prerelease
-            gh release upload "$tag" "$apk" --clobber
+            gh release upload "$tag" "$apk" glyph-update.json --clobber
           else
-            gh release create "$tag" "$apk" --prerelease --latest=false --target "$GITHUB_REF_NAME" --title "$title" --notes "$notes"
+            gh release create "$tag" "$apk" glyph-update.json --prerelease --latest=false --target "$GITHUB_REF_NAME" --title "$title" --notes "$notes"
           fi

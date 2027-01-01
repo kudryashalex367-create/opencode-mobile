@@ -36,6 +36,7 @@ import ai.opencode.feature.system.glyph.GlyphLightsClient
 import ai.opencode.feature.system.liveactivity.DictationLiveActivityClient
 import ai.opencode.feature.system.liveactivity.SessionLiveActivityClient
 import ai.opencode.feature.system.liveactivity.VoiceLiveActivityClient
+import ai.opencode.feature.system.updates.UpdateScheduler
 import ai.opencode.feature.voice.VoiceCallLogClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -153,6 +154,8 @@ class OpenCodeApplication : Application(), Configuration.Provider {
         launchScope.launch {
             if (shared(SharedKeys.glyphLights).value) dependency(GlyphLightsClient).setEnabled(true)
         }
+        // Check GitHub Releases at launch and weekly; only a stable release marked latest reaches phones.
+        launchScope.launch(Dispatchers.IO) { UpdateScheduler.schedule(this@OpenCodeApplication) }
         launchScope.launch {
             AppPhases.phases().collect { phase ->
                 if (phase == AppPhase.Background) launch(Dispatchers.IO) { voiceCallLog.persistOpenCalls() }

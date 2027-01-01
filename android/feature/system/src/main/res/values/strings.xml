@@ -83,6 +83,9 @@
     <string name="system_channel_push_finished">Finished</string>
     <string name="system_channel_push_failed">Failed</string>
     <string name="system_channel_glyph_lights">Glyph Lights</string>
+    <string name="system_channel_app_updates">App Updates</string>
+    <string name="system_update_notification_title">OpenCode Glyph update available</string>
+    <string name="system_update_notification_text">Version %1$s is ready to download in Settings → Updates.</string>
 
     <!-- Glyph Interface lights (Nothing Phone (3a) and (3a) Pro) -->
     <string name="system_glyph_notification_title">Glyph lights are on</string>

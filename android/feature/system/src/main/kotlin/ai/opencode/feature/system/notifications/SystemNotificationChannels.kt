@@ -28,6 +28,8 @@ object SystemNotificationChannels {
     const val SHARE = "share"
     /** The ongoing notice while the Glyph lights are on. */
     const val GLYPH_LIGHTS = "glyph-lights"
+    /** A newer Glyph lights release is ready to download. */
+    const val APP_UPDATES = "app-updates"
 
     fun ensure(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -56,6 +58,11 @@ object SystemNotificationChannels {
                     setShowBadge(false)
                 },
                 NotificationChannel(GLYPH_LIGHTS, context.getString(R.string.system_channel_glyph_lights), NotificationManager.IMPORTANCE_LOW).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
+                },
+                NotificationChannel(APP_UPDATES, context.getString(R.string.system_channel_app_updates), NotificationManager.IMPORTANCE_DEFAULT).apply {
                     setSound(null, null)
                     enableVibration(false)
                     setShowBadge(false)
