@@ -63,16 +63,30 @@ internal class GlyphService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        SystemNotificationChannels.ensure(this)
-        startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        val sdk = runCatching { GlyphManager.getInstance(applicationContext) }.getOrNull()
-        manager = sdk
-        if (sdk != null) connect(sdk)
-        scope.launch {
-            signals.collectLatest { signal ->
-                val current = manager ?: return@collectLatest
-                play(current, signal)
+        // Enter the foreground before any other work: a service started with
+        // startForegroundService() that does not call startForeground() is killed by Android.
+        val foreground = runCatching {
+            SystemNotificationChannels.ensure(this)
+            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        }
+        if (foreground.isFailure) {
+            AppLog.app.error { "Glyph service could not enter foreground: ${foreground.exceptionOrNull()?.javaClass?.simpleName}" }
+            stopSelf()
+            return
+        }
+        val setup = runCatching {
+            val sdk = GlyphManager.getInstance(applicationContext)
+            manager = sdk
+            if (sdk != null) connect(sdk)
+            scope.launch {
+                signals.collectLatest { signal ->
+                    val current = manager ?: return@collectLatest
+                    play(current, signal)
+                }
             }
+        }
+        setup.onFailure { error ->
+            AppLog.app.error { "Glyph service setup failed: ${error.javaClass.simpleName}" }
         }
     }
 
