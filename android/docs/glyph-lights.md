@@ -56,6 +56,10 @@ plus Test All in a Row while Session Lights is on, so each pattern can be checke
   lights its own notification glow for the sound and switches the matrix off about 0.3 s into a
   pattern. `GlyphService` waits 2 s in that case so the pattern runs after the system glow; screen
   on or Flip to Glyph off starts at once.
+  This 2 s wait is tuned to the current Nothing OS and should be re-checked after system updates.
+- The channel tables above match Nothing's Glyph-Developer-Kit README (checked 2026-01-02) for
+  all seven devices. Nothing's README has no licence or terms of use, only SDK usage and API docs;
+  the kit ships no licence file either.
 
 ## Enabling on the phone
 
@@ -68,8 +72,9 @@ plus Test All in a Row while Session Lights is on, so each pattern can be checke
    Phones; the patterns there follow the SDK channel table and are unverified on that model.
 3. On Android 14/15, Nothing's SDK debug key is `test` in the manifest; enable its debug mode once:
    `adb shell settings put global nt_glyph_interface_debug_enable 1` (it turns itself off after
-   48 hours). No key is needed from Android 16 on, and the manifest keeps the `NothingKey`
-   meta-data the SDK recommends.
+   48 hours). The Glyph Interface settings footer shows this warning on Android 14/15 only. No key
+   is needed from Android 16 on (Nothing's README: the API key restriction was removed), and the
+   manifest keeps the `NothingKey` meta-data the SDK recommends.
 
 ## Dependencies and licensing
 
@@ -77,8 +82,9 @@ The Glyph SDK (`com.nothing.ketchum`) is not on Maven; `feature/system/libs/glyp
 the AAR from Nothing's
 [Glyph-Developer-Kit](https://github.com/Nothing-Developer-Programme/Glyph-Developer-Kit)
 (`sdk/glyph-matrix-sdk-2.0.aar`; the same AAR carries the Glyph and Glyph Matrix SDKs). Nothing
-ships no licence file with it, so this stays a fork experiment behind a single file and a single
-dependency line until Nothing's terms are clear.
+ships no licence or terms document with it (README checked 2026-01-02), so all rights are reserved
+by default: this stays a personal fork experiment behind a single file and a single dependency
+line, and the AAR should not be redistributed or shipped to other users without asking Nothing.
 
 ## Updates
 
@@ -87,6 +93,12 @@ The fork publishes two kinds of GitHub Releases (no Play Store):
 - per-commit pre-releases, tagged `glyph-lights-<short-sha>`, each with its APK and a
   `glyph-update.json` manifest (version code, version name, APK URL, SHA-256, commit, date);
 - one stable release, marked Latest by hand after it has been checked on the Phone (3a).
+
+Before building, CI checks the run number (the next `versionCode`) against every release's
+`glyph-update.json`, including pre-releases: it must be above the highest published one, and the
+step fails on any API or download error (releases before the manifest existed are skipped). A
+re-run of the release's own commit may reuse its number; a recreated workflow restarting the
+counter from 1 is refused, so updates keep working.
 
 OpenCode Glyph reads
 `https://github.com/kudryashalex367-create/opencode-mobile/releases/latest/download/glyph-update.json`

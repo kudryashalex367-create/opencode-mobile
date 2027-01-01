@@ -356,6 +356,8 @@
     <string name="settings_glyph_lights_toggle">Session Lights</string>
     <string name="settings_glyph_lights_footer">Light up the back of a supported Nothing Phone when a session needs you, finishes or fails. A quiet notification stays while it’s on.</string>
     <string name="settings_glyph_lights_footer_experimental">Experimental Glyph Interface support for this Nothing Phone. Patterns follow the SDK channel table and have not been checked on this model yet. A quiet notification stays while it’s on.</string>
+    <string name="settings_glyph_lights_footer_android14_15">Light up the back of a supported Nothing Phone when a session needs you, finishes or fails. A quiet notification stays while it’s on. On Android 14 and 15, enable Nothing’s Glyph debug mode: adb shell settings put global nt_glyph_interface_debug_enable 1 (it turns itself off after 48 hours).</string>
+    <string name="settings_glyph_lights_footer_experimental_android14_15">Experimental Glyph Interface support for this Nothing Phone. Patterns follow the SDK channel table and have not been checked on this model yet. A quiet notification stays while it’s on. On Android 14 and 15, enable Nothing’s Glyph debug mode: adb shell settings put global nt_glyph_interface_debug_enable 1 (it turns itself off after 48 hours).</string>
     <string name="settings_glyph_lights_test_needs_you">Test Needs You · Heartbeat</string>
     <string name="settings_glyph_lights_test_finished">Test Finished · Wave</string>
     <string name="settings_glyph_lights_test_failed">Test Failed · Two Pulses</string>

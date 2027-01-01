@@ -10,6 +10,7 @@ import ai.opencode.feature.system.glyph.GlyphSignal
 import ai.opencode.feature.system.notifications.NotificationPermission
 import ai.opencode.feature.system.notifications.PushLevel
 import ai.opencode.feature.system.notifications.PushSetting
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,7 +44,12 @@ fun NotificationSettingsView(store: SettingsStore) {
     val glyphOn by remember { shared(SharedKeys.glyphLights).flow }.collectAsState()
     val glyphSection = stringResource(R.string.settings_glyph_lights_section)
     val glyphFooter = stringResource(
-        if (glyphLights.isVerified) R.string.settings_glyph_lights_footer else R.string.settings_glyph_lights_footer_experimental,
+        when {
+            Build.VERSION.SDK_INT in 34..35 && glyphLights.isVerified -> R.string.settings_glyph_lights_footer_android14_15
+            Build.VERSION.SDK_INT in 34..35 -> R.string.settings_glyph_lights_footer_experimental_android14_15
+            glyphLights.isVerified -> R.string.settings_glyph_lights_footer
+            else -> R.string.settings_glyph_lights_footer_experimental
+        },
     )
     val footer = when {
         unsupported -> stringResource(R.string.settings_notifications_unsupported_footer)
