@@ -4,6 +4,7 @@ import ai.opencode.core.dependencies.Dependency
 import ai.opencode.core.store.Effect
 import ai.opencode.core.store.Reduced
 import ai.opencode.core.store.Reducer
+import ai.opencode.core.store.cancellable
 import ai.opencode.feature.system.updates.UpdateCheck
 import ai.opencode.feature.system.updates.UpdateClient
 import ai.opencode.feature.system.updates.UpdateDownload
@@ -65,7 +66,7 @@ class UpdateFeature : Reducer<UpdateFeature.State, UpdateFeature.Action> {
             if (!client.canInstall()) {
                 Reduced(
                     state,
-                    Effect.run {
+                    Effect.run { send ->
                         client.openInstallPermission()
                         send(Action.InstallPermissionRequested)
                     },

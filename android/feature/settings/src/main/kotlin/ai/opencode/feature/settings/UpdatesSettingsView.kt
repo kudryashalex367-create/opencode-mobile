@@ -18,10 +18,11 @@ fun UpdatesSettingsView(store: SettingsStore) {
         store.send(SettingsFeature.Action.Update(UpdateFeature.Action.Task))
     }
     val phase = state.phase
+    val footer = stringResource(R.string.settings_updates_footer)
     SettingsPageScaffold(title = stringResource(R.string.settings_updates_title), store = store) {
         settingsSection(
             key = "updates",
-            footer = footerText(stringResource(R.string.settings_updates_footer)),
+            footer = footerText(footer),
         ) {
             SettingsRow(
                 title = stringResource(R.string.settings_updates_current_version),
