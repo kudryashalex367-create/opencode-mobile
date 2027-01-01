@@ -355,5 +355,8 @@
     <string name="settings_glyph_lights_section">Glyph Interface</string>
     <string name="settings_glyph_lights_toggle">Session Lights</string>
     <string name="settings_glyph_lights_footer">Light up the back of a Nothing Phone (3a) when a session needs you, finishes or fails. A quiet notification stays while it’s on.</string>
-    <string name="settings_glyph_lights_test">Test Lights</string>
+    <string name="settings_glyph_lights_test_needs_you">Test Needs You · Heartbeat on A+B</string>
+    <string name="settings_glyph_lights_test_finished">Test Finished · Wave on C</string>
+    <string name="settings_glyph_lights_test_failed">Test Failed · Two Pulses on C</string>
+    <string name="settings_glyph_lights_test_all">Test All in a Row</string>
 </resources>

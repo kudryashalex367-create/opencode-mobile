@@ -15,7 +15,10 @@ Each frame sets all 36 channels; levels are the SDK's 0–4000 range.
 | Permission or question | `NeedsYou` | Two lub-dub heartbeats on A and B |
 | Session finished | `Finished` | C fills from the bottom, holds, then fades |
 | Session failed | `Failed` | Two firm pulses of C |
-| — | `Test` | All three in a row, from Settings |
+| — | `Test` | All three in a row |
+
+Settings › Notifications › Glyph Interface has a Test row per pattern (Needs You, Finished, Failed)
+plus Test All in a Row while Session Lights is on, so each pattern can be checked on its own.
 
 ## How it works
 

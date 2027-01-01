@@ -82,8 +82,8 @@ internal class GlyphService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_PREVIEW -> signals.tryEmit(GlyphSignal.Test)
-            ACTION_SHOW -> GlyphSignal.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_SIGNAL) }?.let(signals::tryEmit)
+            ACTION_PREVIEW -> (intent.signal() ?: GlyphSignal.Test).let(signals::tryEmit)
+            ACTION_SHOW -> intent.signal()?.let(signals::tryEmit)
         }
         return START_STICKY
     }
@@ -100,6 +100,8 @@ internal class GlyphService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun Intent.signal(): GlyphSignal? = getStringExtra(EXTRA_SIGNAL)?.let { name -> GlyphSignal.entries.firstOrNull { it.name == name } }
 
     private fun connect(sdk: GlyphManager) {
         if (initialized) return
@@ -193,9 +195,14 @@ internal class GlyphService : Service() {
             send(context, Intent(context, GlyphService::class.java).setAction(ACTION_SHOW).putExtra(EXTRA_SIGNAL, signal.name))
         }
 
-        fun preview(context: Context) {
+        fun preview(context: Context, signal: GlyphSignal) {
             if (!GlyphSupport.isSupported) return
-            send(context, Intent(context, GlyphService::class.java).setAction(ACTION_PREVIEW))
+            send(
+                context,
+                Intent(context, GlyphService::class.java)
+                    .setAction(ACTION_PREVIEW)
+                    .putExtra(EXTRA_SIGNAL, signal.name),
+            )
         }
 
         private fun send(context: Context, intent: Intent) {

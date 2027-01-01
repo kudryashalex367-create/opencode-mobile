@@ -9,7 +9,7 @@ class GlyphLightsClient(
     /** Whether this phone has the Glyph Interface [GlyphPatterns] are drawn for. */
     val isSupported: Boolean,
     val setEnabled: (Boolean) -> Unit,
-    val preview: () -> Unit,
+    val preview: (GlyphSignal) -> Unit,
 ) {
     companion object Key : DependencyKey<GlyphLightsClient> {
         override val liveValue: GlyphLightsClient by lazy {
@@ -19,7 +19,7 @@ class GlyphLightsClient(
                     val context = dependency(AppContext)
                     if (on) GlyphService.start(context) else GlyphService.stop(context)
                 },
-                preview = { GlyphService.preview(dependency(AppContext)) },
+                preview = { signal -> GlyphService.preview(dependency(AppContext), signal) },
             )
         }
         override val testValue = GlyphLightsClient(isSupported = false, setEnabled = {}, preview = {})

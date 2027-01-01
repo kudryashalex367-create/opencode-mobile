@@ -6,6 +6,7 @@ import ai.opencode.core.sharing.shared
 import ai.opencode.core.store.observe
 import ai.opencode.core.ui.OpenCodeErrorText
 import ai.opencode.feature.system.glyph.GlyphLightsClient
+import ai.opencode.feature.system.glyph.GlyphSignal
 import ai.opencode.feature.system.notifications.NotificationPermission
 import ai.opencode.feature.system.notifications.PushLevel
 import ai.opencode.feature.system.notifications.PushSetting
@@ -105,13 +106,20 @@ fun NotificationSettingsView(store: SettingsStore) {
                     },
                 )
                 if (glyphOn) {
-                    SettingsDivider()
-                    SettingsButtonRow(
-                        title = stringResource(R.string.settings_glyph_lights_test),
-                        onClick = {
-                            store.send(SettingsFeature.Action.Settings(HomeSettingsFeature.Action.GlyphLightsTestRequested))
-                        },
-                    )
+                    for ((signal, title) in listOf(
+                        GlyphSignal.NeedsYou to stringResource(R.string.settings_glyph_lights_test_needs_you),
+                        GlyphSignal.Finished to stringResource(R.string.settings_glyph_lights_test_finished),
+                        GlyphSignal.Failed to stringResource(R.string.settings_glyph_lights_test_failed),
+                        GlyphSignal.Test to stringResource(R.string.settings_glyph_lights_test_all),
+                    )) {
+                        SettingsDivider()
+                        SettingsButtonRow(
+                            title = title,
+                            onClick = {
+                                store.send(SettingsFeature.Action.Settings(HomeSettingsFeature.Action.GlyphLightsTestRequested(signal)))
+                            },
+                        )
+                    }
                 }
             }
         }

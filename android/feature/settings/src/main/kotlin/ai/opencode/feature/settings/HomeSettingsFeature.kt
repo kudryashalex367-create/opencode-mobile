@@ -34,6 +34,7 @@ import ai.opencode.feature.voice.VoiceBroker
 import ai.opencode.feature.voice.VoiceDelegatorChoice
 import ai.opencode.feature.voice.VoiceEngine
 import ai.opencode.feature.system.glyph.GlyphLightsClient
+import ai.opencode.feature.system.glyph.GlyphSignal
 import ai.opencode.feature.voice.VoiceFeature
 import ai.opencode.feature.voice.VoiceModelsCache
 import ai.opencode.feature.voice.VoiceReadiness
@@ -101,7 +102,8 @@ class HomeSettingsFeature : Reducer<HomeSettingsFeature.State, HomeSettingsFeatu
         data class OpenAtLaunchChanged(val serverID: String, val next: OpenAtLaunch) : Action
         /** Settings › Notifications › Glyph Interface. */
         data class GlyphLightsChanged(val on: Boolean) : Action
-        data object GlyphLightsTestRequested : Action
+        /** Plays one pattern (or all of them) to preview the lights. */
+        data class GlyphLightsTestRequested(val signal: GlyphSignal) : Action
     }
 
     private val haptics by Dependency(HapticsClient)
@@ -252,7 +254,7 @@ class HomeSettingsFeature : Reducer<HomeSettingsFeature.State, HomeSettingsFeatu
                     haptics.play(Haptic.selection)
                     glyphLights.setEnabled(action.on)
                 }
-            Action.GlyphLightsTestRequested -> glyphLights.preview()
+            is Action.GlyphLightsTestRequested -> glyphLights.preview(action.signal)
         }
         return Reduced(state, Effect.none())
     }
