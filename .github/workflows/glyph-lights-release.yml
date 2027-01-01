@@ -98,11 +98,13 @@ jobs:
           2. Android 14/15 only: once \`adb shell settings put global nt_glyph_interface_debug_enable 1\` (48 h; not needed on Android 16+).
           3. Settings → Notifications → Glyph Interface → Session Lights; the test rows below it play each pattern on its own.
 
+          After that, Settings → Updates checks for a newer stable release, downloads it, verifies SHA-256 and opens Android's installer.
+
           APK: ${apk} · SHA-256: ${sha}
           EOF
           )
           if gh release view "$tag" > /dev/null 2>&1; then
-            gh release edit "$tag" --title "$title" --notes "$notes" --prerelease
+            gh release edit "$tag" --title "$title" --notes "$notes"
             gh release upload "$tag" "$apk" glyph-update.json --clobber
           else
             gh release create "$tag" "$apk" glyph-update.json --prerelease --latest=false --target "$GITHUB_REF_NAME" --title "$title" --notes "$notes"

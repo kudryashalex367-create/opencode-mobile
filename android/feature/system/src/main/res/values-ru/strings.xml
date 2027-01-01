@@ -82,6 +82,15 @@
     <string name="system_channel_push_attention">Требует внимания</string>
     <string name="system_channel_push_finished">Завершено</string>
     <string name="system_channel_push_failed">Ошибка</string>
+    <string name="system_channel_glyph_lights">Подсветка Glyph</string>
+    <string name="system_channel_app_updates">Обновления приложения</string>
+    <string name="system_update_notification_title">Доступно обновление OpenCode Glyph</string>
+    <string name="system_update_notification_text">Версия %1$s готова к загрузке: Настройки → Обновления.</string>
+
+    <!-- Glyph Interface lights (Nothing Phone (3a) and (3a) Pro) -->
+    <string name="system_glyph_notification_title">Подсветка Glyph включена</string>
+    <string name="system_glyph_notification_text">Активность сессии отображается на задней панели телефона.</string>
+    <string name="system_glyph_notification_turn_off">Выключить</string>
 
     <!-- Push notifications -->
     <plurals name="system_push_permission_shell">
@@ -219,6 +228,4 @@
     <string name="system_share_sessions_title">Сессии</string>
     <string name="system_share_pinned_header">Закреплённые</string>
     <string name="system_share_recents_header">Недавние</string>
-
-    <!-- Widget configuration -->
 </resources>

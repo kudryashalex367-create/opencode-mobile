@@ -62,6 +62,24 @@ the AAR from Nothing's
 ships no licence file with it, so this stays a fork experiment behind a single file and a single
 dependency line until Nothing's terms are clear.
 
+## Updates
+
+The fork publishes two kinds of GitHub Releases (no Play Store):
+
+- per-commit pre-releases, tagged `glyph-lights-<short-sha>`, each with its APK and a
+  `glyph-update.json` manifest (version code, version name, APK URL, SHA-256, commit, date);
+- one stable release, marked Latest by hand after it has been checked on the Phone (3a).
+
+OpenCode Glyph reads
+`https://github.com/kudryashalex367-create/opencode-mobile/releases/latest/download/glyph-update.json`
+at launch and about once a week with WorkManager. GitHub's `releases/latest` skips pre-releases,
+so only a release marked stable is offered. If its `versionCode` is newer than the installed
+app's, a notification says an update is ready; Settings › Updates shows the installed version,
+checks again, downloads the APK into the app's cache, verifies the published SHA-256 and opens
+Android's package installer. The first install asks for Android's “Install unknown apps”
+permission for OpenCode Glyph; Android still confirms every install. No install is silent or
+rooted.
+
 ## Verified on a Phone (3a), Android 17 (API 37)
 
 - Test rows: `Test Needs You` → `Glyph played signal=NeedsYou`, `Test Finished` → `Finished`,

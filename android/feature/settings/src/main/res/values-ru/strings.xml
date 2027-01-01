@@ -349,4 +349,29 @@
     <string name="settings_diagnosis_check_passed">Пройдено</string>
     <string name="settings_diagnosis_check_warning">Предупреждение</string>
     <string name="settings_diagnosis_check_failed">Ошибка</string>
+    <!-- Settings › Notifications › Glyph Interface (Nothing Phone (3a) and (3a) Pro). -->
+    <string name="settings_glyph_lights_section">Интерфейс Glyph</string>
+    <string name="settings_glyph_lights_toggle">Подсветка сессий</string>
+    <string name="settings_glyph_lights_footer">Подсвечивайте заднюю панель Nothing Phone (3a), когда сессия требует внимания, завершается или завершается с ошибкой. Пока подсветка горит, уведомление остаётся тихим.</string>
+    <string name="settings_glyph_lights_test_needs_you">Тест «Требует внимания» · пульс на A+B</string>
+    <string name="settings_glyph_lights_test_finished">Тест «Завершено» · волна на C</string>
+    <string name="settings_glyph_lights_test_failed">Тест «Ошибка» · два импульса на C</string>
+    <string name="settings_glyph_lights_test_all">Тест всех подряд</string>
+    <!-- Settings › Updates (Glyph lights fork GitHub Releases). -->
+    <string name="settings_updates_title">Обновления</string>
+    <string name="settings_updates_current_version">Установленная версия</string>
+    <string name="settings_updates_check">Проверить обновления</string>
+    <string name="settings_updates_checking">Проверка обновлений…</string>
+    <string name="settings_updates_up_to_date">У вас последняя версия</string>
+    <string name="settings_updates_available">Доступна версия %1$s</string>
+    <string name="settings_updates_ready">Скачано и проверено</string>
+    <string name="settings_updates_download">Скачать обновление</string>
+    <string name="settings_updates_downloading">Скачивание обновления… %1$d%%</string>
+    <string name="settings_updates_install">Установить обновление</string>
+    <string name="settings_updates_permission_hint">Разрешите OpenCode Glyph устанавливать неизвестные приложения в настройках, затем снова нажмите «Установить обновление».</string>
+    <string name="settings_updates_footer">Обновления берутся из стабильных релизов GitHub этого форка. Android просит подтверждать каждую установку; сначала скачанный APK проверяется по SHA-256.</string>
+    <string name="settings_updates_error_check">Не удалось проверить обновления</string>
+    <string name="settings_updates_error_download">Не удалось скачать обновление</string>
+    <string name="settings_updates_error_checksum">Скачанный файл не прошёл проверку SHA-256</string>
+    <string name="settings_updates_error_install">Не удалось открыть установщик</string>
 </resources>
