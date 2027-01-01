@@ -31,6 +31,59 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Guard the version code against earlier releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          run="${GITHUB_RUN_NUMBER}"
+          tag="glyph-lights-${GITHUB_SHA::7}"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          # Every release, including pre-releases; a failed API call fails the step.
+          gh api --paginate --slurp "repos/${repo}/releases?per_page=100" > "${work}/pages.json"
+          jq '[.[][]]' "${work}/pages.json" > "${work}/releases.json"
+
+          # Releases before the manifest existed have no glyph-update.json and are skipped.
+          mapfile -t manifests < <(
+            jq -r '.[] | .tag_name as $tag | .assets[]? | select(.name == "glyph-update.json") | "\($tag)\t\(.browser_download_url)"' "${work}/releases.json"
+          )
+          if [ "${#manifests[@]}" -eq 0 ]; then
+            echo "No release publishes glyph-update.json yet; ${run} is the first."
+            exit 0
+          fi
+
+          max=0
+          for row in "${manifests[@]}"; do
+            rtag="${row%%$'\t'*}"
+            url="${row#*$'\t'}"
+            # A manifest that exists must download and parse, or the step fails.
+            code=$(curl -fsSL --retry 3 --retry-delay 2 "${url}" | jq -er '.versionCode | numbers')
+            if [ "${code}" -gt "${max}" ]; then max="${code}"; fi
+          done
+
+          if [ "${run}" -lt "${max}" ]; then
+            echo "::error::Run number ${run} is below the highest published versionCode ${max}; a recreated workflow would stop updates."
+            exit 1
+          fi
+          if [ "${run}" -eq "${max}" ]; then
+            own=$(jq -r --arg tag "${tag}" '.[] | select(.tag_name == $tag) | .assets[]? | select(.name == "glyph-update.json") | .browser_download_url' "${work}/releases.json")
+            if [ -z "${own}" ]; then
+              echo "::error::Run number ${run} equals the highest published versionCode ${max}, but release ${tag} does not exist."
+              exit 1
+            fi
+            owncode=$(curl -fsSL --retry 3 --retry-delay 2 "${own}" | jq -er '.versionCode | numbers')
+            if [ "${owncode}" -ne "${run}" ]; then
+              echo "::error::Release ${tag} has versionCode ${owncode}, not ${run}."
+              exit 1
+            fi
+            echo "Re-run for ${tag} keeps versionCode ${run}."
+            exit 0
+          fi
+          echo "versionCode ${run} is above the highest published ${max}."
+
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
