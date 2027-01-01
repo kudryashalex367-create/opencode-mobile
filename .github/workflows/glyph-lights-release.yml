@@ -80,9 +80,9 @@ jobs:
           cp android/app/build/outputs/apk/glyph/app-glyph.apk "$apk"
           sha=$(sha256sum "$apk" | cut -d' ' -f1)
           notes=$(cat <<EOF
-          R8-optimized build of commit [${short}](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) (\`${GITHUB_REF_NAME}\`). The commit the release points at is the APK's source; it updates earlier Glyph lights builds in place.
+          R8-optimized build of commit [${short}](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) (\`${GITHUB_REF_NAME}\`). The commit the release points at is the APK's source; it updates earlier \`.glyph\` builds in place.
 
-          Install (package \`ai.opencode.mobilecode.debug\`, installs beside a Play build):
+          Install (package \`ai.opencode.mobilecode.glyph\`, installs beside a Play build and earlier \`.debug\` fork builds):
           1. Install the APK.
           2. Android 14/15 only: once \`adb shell settings put global nt_glyph_interface_debug_enable 1\` (48 h; not needed on Android 16+).
           3. Settings → Notifications → Glyph Interface → Session Lights; the test rows below it play each pattern on its own.

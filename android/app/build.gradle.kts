@@ -44,12 +44,11 @@ android {
             isDebuggable = false
             isProfileable = true
         }
-        // Glyph lights fork builds: R8 like release, same package as the debug build so it
-        // updates in place and installs beside a Play build.
+        // Glyph lights fork builds: R8 like release, own .glyph package beside a Play build.
         create("glyph") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".glyph"
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false
         }
