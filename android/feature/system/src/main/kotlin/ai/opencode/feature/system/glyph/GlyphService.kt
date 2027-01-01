@@ -14,6 +14,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.nothing.ketchum.Glyph
@@ -130,6 +132,7 @@ internal class GlyphService : Service() {
     }
 
     private suspend fun play(sdk: GlyphManager, signal: GlyphSignal) {
+        if (systemGlyphPlaysFirst()) delay(SYSTEM_GLYPH_SETTLE)
         if (!ready(sdk)) return
         try {
             for (frame in GlyphPatterns.frames(signal)) {
@@ -146,6 +149,19 @@ internal class GlyphService : Service() {
             sessionOpen = false
             AppLog.app.info { "Glyph signal stopped signal=${signal.name} error=${error.javaClass.simpleName}" }
         }
+    }
+
+    /**
+     * With the screen off and Flip to Glyph on, Nothing OS lights the Glyph Interface for the
+     * notification sound and switches the matrix off, cutting a pattern after a few frames. The
+     * system effect lasts about 1.6 s, so the pattern waits it out.
+     */
+    private fun systemGlyphPlaysFirst(): Boolean {
+        val interactive = getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        if (interactive) return false
+        val flip = runCatching { Settings.Global.getInt(contentResolver, FLIP_TO_GLYPH_KEY, 0) }
+            .getOrDefault(0)
+        return flip == 1
     }
 
     private fun notification(): Notification {
@@ -176,7 +192,10 @@ internal class GlyphService : Service() {
         private const val ACTION_PREVIEW = "ai.opencode.feature.system.glyph.PREVIEW"
         private const val ACTION_OFF = "ai.opencode.feature.system.glyph.OFF"
         private const val EXTRA_SIGNAL = "signal"
+        // Nothing OS setting, spelled as the system writes it.
+        private const val FLIP_TO_GLYPH_KEY = "led_effect_gestures_flip_ebable"
         private val CONNECT_TIMEOUT = 5.seconds
+        private val SYSTEM_GLYPH_SETTLE = 2.seconds
 
         /** Keeps the foreground service up while the setting is on. */
         fun start(context: Context) {
