@@ -91,14 +91,15 @@ jobs:
           }
           EOF
           notes=$(cat <<EOF
-          R8-optimized build of commit [${short}](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) (\`${GITHUB_REF_NAME}\`). The commit the release points at is the APK's source; it updates earlier \`.glyph\` builds in place.
+          Build of commit [${short}](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}). The APK is package \`ai.opencode.mobilecode.glyph\`: it installs beside a Play build and updates earlier \`.glyph\` builds in place.
 
-          Install (package \`ai.opencode.mobilecode.glyph\`, installs beside a Play build and earlier \`.debug\` fork builds):
-          1. Install the APK.
-          2. Android 14/15 only: once \`adb shell settings put global nt_glyph_interface_debug_enable 1\` (48 h; not needed on Android 16+).
-          3. Settings → Notifications → Glyph Interface → Session Lights; the test rows below it play each pattern on its own.
+          Install the APK, then:
+          - Phone (3a) / (3a) Pro: Settings → Notifications → Glyph Interface → Session Lights.
+          - Phone (1), (2), (2a), (2a) Plus, (4a), (4b): first turn on Settings → Experimental → Glyph Interface on Other Nothing Phones. This is experimental and not yet tested on hardware.
+          - Phone (3) and Phone (4a) Pro are not supported (Glyph Matrix).
+          - Android 14/15 only: run once \`adb shell settings put global nt_glyph_interface_debug_enable 1\` (not needed on Android 16+).
 
-          After that, Settings → Updates checks for a newer stable release, downloads it, verifies SHA-256 and opens Android's installer.
+          Settings → Updates installs new stable releases for you.
 
           APK: ${apk} · SHA-256: ${sha}
           EOF
