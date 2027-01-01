@@ -43,8 +43,9 @@ plus Test All in a Row while Session Lights is on, so each pattern can be checke
 
 ## Enabling on the phone
 
-1. Build the fork's debug APK and install it (the application id is `ai.opencode.mobilecode.debug`,
-   so it installs beside a Play build).
+1. Install the fork's release-style APK: the `glyph` build type runs R8 like a release build
+   (`isDebuggable=false`) with the application id `ai.opencode.mobilecode.debug`, so it installs
+   beside a Play build and updates earlier fork builds in place.
 2. Settings › Notifications › Glyph Interface › Session Lights, then Test Lights.
 3. On Android 14/15, Nothing's SDK debug key is `test` in the manifest; enable its debug mode once:
    `adb shell settings put global nt_glyph_interface_debug_enable 1` (it turns itself off after

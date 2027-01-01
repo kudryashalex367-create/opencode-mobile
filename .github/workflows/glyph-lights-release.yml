@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 60
     env:
       OC_VERSION_CODE: ${{ github.run_number }}
+      OC_VERSION_NAME: 0.9.2-glyph
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,7 +56,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$HOME/.android/debug.keystore"
           chmod 600 "$HOME/.android/debug.keystore"
 
-      - name: Check and build (tests, lint, debug and release APKs)
+      - name: Check and build (tests, lint, optimized and release APKs)
         working-directory: android
         run: >-
           ./gradlew
@@ -63,7 +64,7 @@ jobs:
           :feature:settings:testDebugUnitTest
           :feature:system:lintDebug
           :feature:settings:lintDebug
-          :app:assembleDebug
+          :app:assembleGlyph
           :app:assembleRelease
           --console=plain
 
@@ -75,11 +76,11 @@ jobs:
           short="${GITHUB_SHA::7}"
           tag="glyph-lights-${short}"
           apk="opencode-android-glyph-lights-${short}.apk"
-          title="Android Glyph lights · ${short} · debug APK"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+          title="Android Glyph lights · ${short} · APK"
+          cp android/app/build/outputs/apk/glyph/app-glyph.apk "$apk"
           sha=$(sha256sum "$apk" | cut -d' ' -f1)
           notes=$(cat <<EOF
-          Debug build of commit [${short}](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) (\`${GITHUB_REF_NAME}\`). The commit the release points at is the APK's source.
+          R8-optimized build of commit [${short}](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) (\`${GITHUB_REF_NAME}\`). The commit the release points at is the APK's source; it updates earlier Glyph lights builds in place.
 
           Install (package \`ai.opencode.mobilecode.debug\`, installs beside a Play build):
           1. Install the APK.
