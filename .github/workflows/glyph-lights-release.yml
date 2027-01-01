@@ -1,5 +1,6 @@
 # Builds the Glyph lights debug APK for every push to the Glyph lights branch and publishes it as
-# its own pre-release, tagged android/glyph-lights-<short-sha> and pointing at the commit.
+# its own pre-release, tagged glyph-lights-<short-sha> and pointing at the commit. No slash in the
+# tag: the GitHub mobile app opened slash tags as an empty release.
 # Fork-only: upstream takes issues, not pull requests.
 name: Glyph lights APK
 
@@ -56,7 +57,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           short="${GITHUB_SHA::7}"
-          tag="android/glyph-lights-${short}"
+          tag="glyph-lights-${short}"
           apk="opencode-android-glyph-lights-${short}.apk"
           title="Android Glyph lights · ${short} · debug APK"
           cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
