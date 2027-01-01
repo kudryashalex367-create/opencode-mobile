@@ -1,13 +1,19 @@
 package ai.opencode.feature.settings
 
+import ai.opencode.core.dependencies.dependency
+import ai.opencode.core.sharing.SharedKeys
+import ai.opencode.core.sharing.shared
 import ai.opencode.core.store.observe
 import ai.opencode.core.ui.OpenCodeErrorText
+import ai.opencode.feature.system.glyph.GlyphLightsClient
 import ai.opencode.feature.system.notifications.NotificationPermission
 import ai.opencode.feature.system.notifications.PushLevel
 import ai.opencode.feature.system.notifications.PushSetting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 
 /** This phone's notifications from the connected server, as Home keeps them and Settings shows them. */
@@ -32,6 +38,10 @@ fun NotificationSettingsView(store: SettingsStore) {
     val blocked = status.permission == NotificationPermission.Disabled
     val unsupported = status.isOffered == false
     val isOn = status.setting.isOn && status.permission == NotificationPermission.Enabled && !unsupported
+    val glyphLights = remember { dependency(GlyphLightsClient) }
+    val glyphOn by remember { shared(SharedKeys.glyphLights).flow }.collectAsState()
+    val glyphSection = stringResource(R.string.settings_glyph_lights_section)
+    val glyphFooter = stringResource(R.string.settings_glyph_lights_footer)
     val footer = when {
         unsupported -> stringResource(R.string.settings_notifications_unsupported_footer)
         blocked -> stringResource(R.string.settings_notifications_blocked_footer)
@@ -78,6 +88,30 @@ fun NotificationSettingsView(store: SettingsStore) {
                 SettingsDivider()
                 SettingsRowFrame {
                     OpenCodeErrorText(error, style = SettingsText.summary)
+                }
+            }
+        }
+        if (glyphLights.isSupported) {
+            settingsSection(
+                key = "glyph",
+                header = glyphSection,
+                footer = footerText(glyphFooter),
+            ) {
+                SettingsToggleRow(
+                    title = stringResource(R.string.settings_glyph_lights_toggle),
+                    checked = glyphOn,
+                    onCheckedChange = {
+                        store.send(SettingsFeature.Action.Settings(HomeSettingsFeature.Action.GlyphLightsChanged(it)))
+                    },
+                )
+                if (glyphOn) {
+                    SettingsDivider()
+                    SettingsButtonRow(
+                        title = stringResource(R.string.settings_glyph_lights_test),
+                        onClick = {
+                            store.send(SettingsFeature.Action.Settings(HomeSettingsFeature.Action.GlyphLightsTestRequested))
+                        },
+                    )
                 }
             }
         }

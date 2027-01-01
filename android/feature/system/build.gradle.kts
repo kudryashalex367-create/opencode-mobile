@@ -16,6 +16,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.firebase.messaging)
     implementation(libs.androidx.datastore.preferences)
+    // Nothing's Glyph SDK, vendored from Nothing-Developer-Programme/Glyph-Developer-Kit.
+    implementation(files("libs/glyph-sdk-2.0.aar"))
     // Share encoder pixels, AppSearch documents, MimeTypeMap and the live inbox's Context in the ported JVM tests.
     testImplementation(libs.robolectric)
 }

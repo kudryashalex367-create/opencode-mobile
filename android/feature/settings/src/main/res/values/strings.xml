@@ -350,4 +350,10 @@
     <string name="settings_diagnosis_retry">Retry Connection</string>
     <string name="settings_diagnosis_check_passed">Passed</string>
     <string name="settings_diagnosis_check_warning">Warning</string>
-    <string name="settings_diagnosis_check_failed">Failed</string></resources>
+    <string name="settings_diagnosis_check_failed">Failed</string>
+    <!-- Settings › Notifications › Glyph Interface (Nothing Phone (3a) and (3a) Pro). -->
+    <string name="settings_glyph_lights_section">Glyph Interface</string>
+    <string name="settings_glyph_lights_toggle">Session Lights</string>
+    <string name="settings_glyph_lights_footer">Light up the back of a Nothing Phone (3a) when a session needs you, finishes or fails. A quiet notification stays while it’s on.</string>
+    <string name="settings_glyph_lights_test">Test Lights</string>
+</resources>

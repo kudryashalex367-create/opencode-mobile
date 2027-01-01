@@ -26,6 +26,8 @@ object SystemNotificationChannels {
     const val PUSH_FAILED = "push-failed"
     /** The share sheet's “sent” and “continue” notices. */
     const val SHARE = "share"
+    /** The ongoing notice while the Glyph lights are on. */
+    const val GLYPH_LIGHTS = "glyph-lights"
 
     fun ensure(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -51,6 +53,11 @@ object SystemNotificationChannels {
                 NotificationChannel(PUSH_FINISHED, context.getString(R.string.system_channel_push_finished), NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(PUSH_FAILED, context.getString(R.string.system_channel_push_failed), NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(SHARE, context.getString(R.string.system_channel_shared_items), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setShowBadge(false)
+                },
+                NotificationChannel(GLYPH_LIGHTS, context.getString(R.string.system_channel_glyph_lights), NotificationManager.IMPORTANCE_LOW).apply {
+                    setSound(null, null)
+                    enableVibration(false)
                     setShowBadge(false)
                 },
             ),

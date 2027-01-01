@@ -1,0 +1,62 @@
+# Glyph Interface lights (Nothing Phone (3a) and (3a) Pro)
+
+Android-native, opt-in: when a push notification is shown, the back of a Nothing Phone (3a) or
+(3a) Pro lights a pattern for the kind of push. The web UI, the server and iOS are untouched; the
+iOS app has no Glyph Interface to drive.
+
+## What lights up
+
+Patterns use the Glyph SDK's channel table for `DEVICE_24111` (Phone (3a) and (3a) Pro):
+C is indices 0–19 (the long strip), A is 20–30 (the wide strip) and B is 31–35 (the short strip).
+Each frame sets all 36 channels; levels are the SDK's 0–4000 range.
+
+| Push | Signal | Pattern |
+| --- | --- | --- |
+| Permission or question | `NeedsYou` | Two lub-dub heartbeats on A and B |
+| Session finished | `Finished` | C fills from the bottom, holds, then fades |
+| Session failed | `Failed` | Two firm pulses of C |
+| — | `Test` | All three in a row, from Settings |
+
+## How it works
+
+- `feature/system/glyph/GlyphPatterns` is pure Kotlin and unit-tested (`GlyphPatternsTest`): the
+  frames and their timings for each signal.
+- `feature/system/glyph/GlyphService` is a foreground service (`specialUse`). Nothing's Glyph SDK
+  only lights Glyphs for an app in the foreground; a foreground service passes that check, which
+  is also how the community GlyphKit and tinyGlyph apps keep lights on with the screen off. The
+  service keeps a quiet, low-importance notification while the setting is on, with a Turn Off
+  action.
+- `PushNotifications.post` calls `GlyphLights.show(context, shown.kind)` for a push it has just
+  shown, so pushes for the session on screen, blocked notifications and stale pushes light
+  nothing. `GlyphService` is also started at process startup while the setting is on
+  (`OpenCodeApplication`), so an FCM push in the background reaches a running service.
+- `Settings › Notifications › Glyph Interface` only appears on a supported phone
+  (`Common.is24111()`, Android 14+): a Session Lights switch (off by default,
+  `SharedKeys.glyphLights`) and Test Lights while it's on.
+
+## Enabling on the phone
+
+1. Build the fork's debug APK and install it (the application id is `ai.opencode.mobilecode.debug`,
+   so it installs beside a Play build).
+2. Settings › Notifications › Glyph Interface › Session Lights, then Test Lights.
+3. On Android 14/15, Nothing's SDK debug key is `test` in the manifest; enable its debug mode once:
+   `adb shell settings put global nt_glyph_interface_debug_enable 1` (it turns itself off after
+   48 hours). No key is needed from Android 16 on, and the manifest keeps the `NothingKey`
+   meta-data the SDK recommends.
+
+## Dependencies and licensing
+
+The Glyph SDK (`com.nothing.ketchum`) is not on Maven; `feature/system/libs/glyph-sdk-2.0.aar` is
+the AAR from Nothing's
+[Glyph-Developer-Kit](https://github.com/Nothing-Developer-Programme/Glyph-Developer-Kit)
+(`sdk/glyph-matrix-sdk-2.0.aar`; the same AAR carries the Glyph and Glyph Matrix SDKs). Nothing
+ships no licence file with it, so this stays a fork experiment behind a single file and a single
+dependency line until Nothing's terms are clear.
+
+## Not done yet (needs the phone)
+
+- No on-device run: builds, lint and unit tests pass; the SDK calls follow GlyphKit's proven
+  sequence (`init` → `register(DEVICE_24111)` → `openSession` → `setFrameColors`).
+- No glow for "agent is working": the server only pushes finished, failed, permission and
+  question events; a working indicator would need the app's session stream, which lives in
+  `:feature:session`.

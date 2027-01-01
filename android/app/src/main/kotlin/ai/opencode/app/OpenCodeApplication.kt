@@ -29,7 +29,10 @@ import androidx.compose.foundation.ComposeFoundationFlags
 import androidx.compose.foundation.ExperimentalFoundationApi
 import ai.opencode.core.dependencies.dependency
 import ai.opencode.devtools.DevToolsClient
+import ai.opencode.core.sharing.SharedKeys
+import ai.opencode.core.sharing.shared
 import ai.opencode.feature.settings.AppVersion
+import ai.opencode.feature.system.glyph.GlyphLightsClient
 import ai.opencode.feature.system.liveactivity.DictationLiveActivityClient
 import ai.opencode.feature.system.liveactivity.SessionLiveActivityClient
 import ai.opencode.feature.system.liveactivity.VoiceLiveActivityClient
@@ -146,6 +149,10 @@ class OpenCodeApplication : Application(), Configuration.Provider {
         // Remembered image shapes are read off the main thread.
         AgentImageSizeCache.live.warm()
         MediaReferenceClient.warmLiveSizes()
+        // The Glyph lights' foreground service comes back with the process while the setting is on.
+        launchScope.launch {
+            if (shared(SharedKeys.glyphLights).value) dependency(GlyphLightsClient).setEnabled(true)
+        }
         launchScope.launch {
             AppPhases.phases().collect { phase ->
                 if (phase == AppPhase.Background) launch(Dispatchers.IO) { voiceCallLog.persistOpenCalls() }

@@ -9,6 +9,7 @@ import ai.opencode.core.strings.localizedPlural
 import ai.opencode.feature.system.LeftToRight
 import ai.opencode.feature.system.R
 import ai.opencode.feature.system.SessionDirectory
+import ai.opencode.feature.system.glyph.GlyphLights
 import ai.opencode.feature.system.intents.SystemActionActivity
 import ai.opencode.feature.system.widgets.home.HomeWidgetData
 import ai.opencode.feature.system.widgets.home.HomeWidgetStore
@@ -247,6 +248,7 @@ internal object PushNotifications {
         runCatching { NotificationManagerCompat.from(context).notify(key, SessionPushNotifications.NOTIFICATION_ID, builder.build()) }
             .onFailure { AppLog.app.error { "Push notification not posted: ${it::class.java.simpleName}" } }
         AppLog.app.info { "Push type=${message.type} shown actions=${shown.actions.size} rows=${shown.rows.size}" }
+        GlyphLights.show(context, shown.kind)
         postSummary(context, key, group, folder, channel)
     }
 

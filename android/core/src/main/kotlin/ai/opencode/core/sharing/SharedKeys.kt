@@ -142,6 +142,9 @@ object SharedKeys {
 
     /** Settings › Sessions › Start In: where a new session that names no folder starts. */
     val newSessionStart = SharedKey.appStorage("new-session-start", NewSessionStart.DefaultDirectory)
+
+    /** Settings › Notifications › Glyph Interface: push activity lights the Glyph lights. Off by default. */
+    val glyphLights = SharedKey.appStorage("glyph-lights", false)
 }
 
 /** Settings › Sessions › Start In. */

@@ -82,6 +82,12 @@
     <string name="system_channel_push_attention">Needs You</string>
     <string name="system_channel_push_finished">Finished</string>
     <string name="system_channel_push_failed">Failed</string>
+    <string name="system_channel_glyph_lights">Glyph Lights</string>
+
+    <!-- Glyph Interface lights (Nothing Phone (3a) and (3a) Pro) -->
+    <string name="system_glyph_notification_title">Glyph lights are on</string>
+    <string name="system_glyph_notification_text">Session activity shows on the back of your phone.</string>
+    <string name="system_glyph_notification_turn_off">Turn Off</string>
 
     <!-- Push notifications -->
     <plurals name="system_push_permission_shell">
