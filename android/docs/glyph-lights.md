@@ -56,10 +56,25 @@ the AAR from Nothing's
 ships no licence file with it, so this stays a fork experiment behind a single file and a single
 dependency line until Nothing's terms are clear.
 
-## Not done yet (needs the phone)
+## Verified on a Phone (3a), Android 17 (API 37)
 
-- No on-device run: builds, lint and unit tests pass; the SDK calls follow GlyphKit's proven
-  sequence (`init` → `register(DEVICE_24111)` → `openSession` → `setFrameColors`).
+- Test rows: `Test Needs You` → `Glyph played signal=NeedsYou`, `Test Finished` → `Finished`,
+  `Test Failed` → `Failed`, `Test All in a Row` → `Test`.
+- Pushes: `Push type=turn` (finished) → `Glyph played signal=Finished`; a failed turn →
+  `Glyph played signal=Failed`; `Push type=permission` → `Glyph played signal=NeedsYou`. The first
+  frame reaches the lights within milliseconds of the push; the SDK's `setLightFrame` shows the
+  36-channel frames on the system service.
+- Screen off (Doze): the same push still shows and plays.
+- Process killed (`kill -9`): the FCM push starts the process, `GlyphService` comes back as a
+  foreground service and plays the pattern.
+- After a reboot the service isn't running until the first FCM push (or the app opening): the
+  first push after unlocking starts the process, restarts the service and plays. No
+  `BOOT_COMPLETED` receiver, so nothing runs between boot and that first push.
+- `nt_glyph_interface_debug_enable` is not needed on Android 17 with targetSdk 37; the manifest
+  keeps `NothingKey=test` for older systems.
+
+## Not done yet
+
 - No glow for "agent is working": the server only pushes finished, failed, permission and
   question events; a working indicator would need the app's session stream, which lives in
   `:feature:session`.
